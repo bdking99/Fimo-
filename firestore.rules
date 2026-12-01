@@ -1,0 +1,957 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isCEO() {
+      return isVerifiedUser() && request.auth.token.email == 'fimolive.bd@gmail.com';
+    }
+
+    function hasStaffDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function staffDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isGlobalOfficial() {
+      return hasStaffDoc() && (
+        (('role' in staffDoc()) && staffDoc().role == 'official') ||
+        (('roles' in staffDoc()) && ('official' in staffDoc().roles))
+      );
+    }
+
+    function isGlobalStaff() {
+      return isCEO() || isGlobalOfficial();
+    }
+
+    function isCountrySuperAdmin() {
+      return !isGlobalOfficial() && hasStaffDoc()
+        && (
+          (('role' in staffDoc()) && staffDoc().role == 'super_admin') ||
+          (('roles' in staffDoc()) && ('super_admin' in staffDoc().roles))
+        )
+        && ('assignedCountry' in staffDoc())
+        && staffDoc().assignedCountry is string
+        && staffDoc().assignedCountry.size() >= 2;
+    }
+
+    function isCountryAdmin() {
+      return !isGlobalOfficial() && !isCountrySuperAdmin() && hasStaffDoc()
+        && (
+          (!('role' in staffDoc()) && !('roles' in staffDoc())) ||
+          (('role' in staffDoc()) && staffDoc().role == 'admin') ||
+          (('roles' in staffDoc()) && ('admin' in staffDoc().roles))
+        )
+        && ('assignedCountry' in staffDoc())
+        && staffDoc().assignedCountry is string
+        && staffDoc().assignedCountry.size() >= 2;
+    }
+
+    function isCountryStaff() {
+      return isCountrySuperAdmin() || isCountryAdmin();
+    }
+
+    function staffCountry() {
+      return staffDoc().assignedCountry;
+    }
+
+    function isPanelStaff() {
+      return isCEO() || hasStaffDoc();
+    }
+
+    function isTargetUserCEO() {
+      return existing().fimoId == '1000'
+        || ('email' in existing() && existing().email == 'fimolive.bd@gmail.com')
+        || ('role' in existing() && existing().role == 'ceo')
+        || ('roles' in existing() && ('ceo' in existing().roles));
+    }
+
+    function isTargetProfileCEO() {
+      return existing().fimoId == '1000'
+        || ('role' in existing() && existing().role == 'ceo')
+        || ('roles' in existing() && ('ceo' in existing().roles));
+    }
+
+    function incomingSetsCEO() {
+      return incoming().fimoId == '1000'
+        || ('role' in incoming() && incoming().role == 'ceo')
+        || ('roles' in incoming() && ('ceo' in incoming().roles));
+    }
+
+    function isSenderReseller(uid) {
+      return ('isReseller' in get(/databases/$(database)/documents/users/$(uid)).data && get(/databases/$(database)/documents/users/$(uid)).data.isReseller == true)
+        || ('role' in get(/databases/$(database)/documents/users/$(uid)).data && get(/databases/$(database)/documents/users/$(uid)).data.role == 'reseller')
+        || ('roles' in get(/databases/$(database)/documents/users/$(uid)).data && ('reseller' in get(/databases/$(database)/documents/users/$(uid)).data.roles));
+    }
+
+    function resellerCountry(uid) {
+      return ('assignedCountry' in get(/databases/$(database)/documents/users/$(uid)).data && get(/databases/$(database)/documents/users/$(uid)).data.assignedCountry is string && get(/databases/$(database)/documents/users/$(uid)).data.assignedCountry.size() >= 2)
+        ? get(/databases/$(database)/documents/users/$(uid)).data.assignedCountry
+        : get(/databases/$(database)/documents/publicProfiles/$(uid)).data.countryCode;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'addedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'roles', 'assignedCountry', 'addedByUid', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && (!('role' in data) || (data.role is string && data.role.size() <= 16 && data.role in ['admin', 'super_admin', 'official']))
+        && (!('roles' in data) || (data.roles is list && data.roles.size() <= 4 && data.roles.hasOnly(['admin', 'super_admin', 'official']) && (data.roles.size() == 0 || data.roles[0] is string)))
+        && (!('assignedCountry' in data) || (data.assignedCountry is string && data.assignedCountry.size() <= 8))
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['merchantNumber', 'whatsappNumber', 'telegramHandle', 'supportEmail', 'diamondPricePer10k', 'coinPayoutPer10k', 'minWithdrawCoins', 'announcementActive', 'maintenanceMode', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['merchantNumber', 'whatsappNumber', 'telegramHandle', 'supportEmail', 'diamondPricePer10k', 'coinPayoutPer10k', 'minWithdrawCoins', 'announcementText', 'announcementActive', 'maintenanceMode', 'updatedByUid', 'updatedAt'])
+        && data.merchantNumber is string && data.merchantNumber.size() >= 1 && data.merchantNumber.size() <= 32
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 1 && data.whatsappNumber.size() <= 32
+        && data.telegramHandle is string && data.telegramHandle.size() >= 1 && data.telegramHandle.size() <= 64
+        && data.supportEmail is string && data.supportEmail.size() >= 1 && data.supportEmail.size() <= 160
+        && data.diamondPricePer10k is number && data.diamondPricePer10k >= 1 && data.diamondPricePer10k <= 100000
+        && data.coinPayoutPer10k is number && data.coinPayoutPer10k >= 1 && data.coinPayoutPer10k <= 100000
+        && data.minWithdrawCoins is int && data.minWithdrawCoins >= 1000 && data.minWithdrawCoins <= 10000000
+        && (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 280))
+        && data.announcementActive is bool
+        && data.maintenanceMode is bool
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'fimoId', 'tCoins', 'diamonds', 'kycVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'email', 'phone', 'tCoins', 'diamonds', 'kycVerified', 'kycVerifiedAt', 'language', 'theme', 'isSuspended', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'countryCode', 'lastDailyCheckInAt', 'lastGiftReceiverUid', 'lastResellReceiverUid', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && data.tCoins is int && data.tCoins >= 0 && data.tCoins <= 1000000000
+        && data.diamonds is int && data.diamonds >= 0 && data.diamonds <= 1000000000
+        && data.kycVerified is bool
+        && (!('kycVerifiedAt' in data) || (data.kycVerifiedAt is int && data.kycVerifiedAt >= 0))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 8 && data.language in ['en', 'bn', 'ar', 'hi', 'zh']))
+        && (!('theme' in data) || (data.theme is string && data.theme.size() <= 10 && data.theme in ['dark', 'light']))
+        && (!('isSuspended' in data) || data.isSuspended is bool)
+        && (!('isReseller' in data) || data.isReseller is bool)
+        && (!('role' in data) || (data.role is string && data.role.size() <= 16 && data.role in ['user', 'reseller', 'admin', 'super_admin', 'official', 'ceo']))
+        && (!('roles' in data) || (data.roles is list && data.roles.size() <= 6 && data.roles.hasOnly(['user', 'reseller', 'admin', 'super_admin', 'official', 'ceo']) && (data.roles.size() == 0 || data.roles[0] is string)))
+        && (!('assignedCountry' in data) || (data.assignedCountry is string && data.assignedCountry.size() <= 8))
+        && (!('hideTags' in data) || data.hideTags is bool)
+        && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8))
+        && (!('lastDailyCheckInAt' in data) || data.lastDailyCheckInAt is timestamp)
+        && (!('lastGiftReceiverUid' in data) || (data.lastGiftReceiverUid is string && data.lastGiftReceiverUid.size() <= 128))
+        && (!('lastResellReceiverUid' in data) || (data.lastResellReceiverUid is string && data.lastResellReceiverUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGiftAmount(amt) {
+      return amt is int && amt in [100, 300, 1000, 2500, 5000, 10000];
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'fimoId', 'displayName', 'countryCode', 'isSearchable', 'status', 'isVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'followersCount', 'followingCount', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 350000))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 350000))
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8
+        && (!('showLocation' in data) || data.showLocation is bool)
+        && data.isSearchable is bool
+        && data.status is string && data.status.size() <= 16 && data.status in ['Online', 'Busy', 'Live', 'Party', 'Offline']
+        && data.isVerified is bool
+        && (!('isReseller' in data) || data.isReseller is bool)
+        && (!('role' in data) || (data.role is string && data.role.size() <= 16 && data.role in ['user', 'reseller', 'admin', 'super_admin', 'official', 'ceo']))
+        && (!('roles' in data) || (data.roles is list && data.roles.size() <= 6 && data.roles.hasOnly(['user', 'reseller', 'admin', 'super_admin', 'official', 'ceo']) && (data.roles.size() == 0 || data.roles[0] is string)))
+        && (!('assignedCountry' in data) || (data.assignedCountry is string && data.assignedCountry.size() <= 8))
+        && (!('hideTags' in data) || data.hideTags is bool)
+        && (!('followersCount' in data) || (data.followersCount is int && data.followersCount >= 0))
+        && (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeBanner(data) {
+      return data.keys().hasAll(['bannerId', 'imageUrl', 'isActive', 'order', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['bannerId', 'imageUrl', 'title', 'subtitle', 'isActive', 'order', 'createdByUid', 'createdAt'])
+        && data.bannerId is string && data.bannerId.size() >= 1 && data.bannerId.size() <= 64
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 350000
+        && (!('title' in data) || (data.title is string && data.title.size() <= 80))
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 140))
+        && data.isActive is bool
+        && data.order is int && data.order >= 0 && data.order <= 1000000
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSocialPost(data) {
+      return data.keys().hasAll(['authorUid', 'authorFimoId', 'authorName', 'text', 'mediaType', 'isReel', 'visibility', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorUid', 'authorFimoId', 'authorName', 'authorAvatar', 'text', 'mediaType', 'mediaUrl', 'isReel', 'visibility', 'countryCode', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'])
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorFimoId is string && data.authorFimoId.size() >= 1 && data.authorFimoId.size() <= 32
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 350000))
+        && data.text is string && data.text.size() <= 1200
+        && data.mediaType is string && data.mediaType.size() <= 12 && data.mediaType in ['none', 'photo', 'video', 'voice']
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 650000))
+        && data.isReel is bool
+        && data.visibility is string && data.visibility.size() <= 12 && data.visibility in ['public', 'friends']
+        && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPostLike(data) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPostComment(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'text', 'createdAt'])
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStoryItem(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'text', 'mediaType', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'text', 'mediaType', 'mediaUrl', 'isActive', 'createdAt'])
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.text is string && data.text.size() <= 320
+        && data.mediaType is string && data.mediaType.size() <= 12 && data.mediaType in ['none', 'photo']
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 450000))
+        && data.isActive is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPartyRoom(data) {
+      return data.keys().hasAll(['roomId', 'ownerUid', 'ownerFimoId', 'ownerName', 'name', 'category', 'seatCount', 'hasPassword', 'isLocked', 'isMutedAll', 'memberCount', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'ownerUid', 'ownerFimoId', 'ownerName', 'name', 'category', 'coverUrl', 'description', 'notice', 'seatCount', 'hasPassword', 'isLocked', 'isMutedAll', 'countryCode', 'memberCount', 'isActive', 'createdAt', 'updatedAt'])
+        && data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 64
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerFimoId is string && data.ownerFimoId.size() >= 1 && data.ownerFimoId.size() <= 32
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.category is string && data.category.size() <= 16 && data.category in ['chat', 'music', 'friends', 'fun']
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 350000))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 320))
+        && (!('notice' in data) || (data.notice is string && data.notice.size() <= 200))
+        && data.seatCount is int && data.seatCount >= 5 && data.seatCount <= 20
+        && data.hasPassword is bool
+        && data.isLocked is bool
+        && data.isMutedAll is bool
+        && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
+        && data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 5000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartyMember(data) {
+      return data.keys().hasAll(['uid', 'fimoId', 'displayName', 'role', 'isMuted', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'displayName', 'avatarUrl', 'role', 'isMuted', 'joinedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 350000))
+        && data.role is string && data.role.size() <= 16 && data.role in ['Owner', 'Admin', 'Member']
+        && data.isMuted is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidPartySeat(data) {
+      return data.keys().hasAll(['seatIndex', 'isLocked', 'isMuted', 'updatedAt'])
+        && data.keys().hasOnly(['seatIndex', 'occupantUid', 'occupantName', 'occupantAvatar', 'isLocked', 'isMuted', 'updatedAt'])
+        && data.seatIndex is int && data.seatIndex >= 0 && data.seatIndex < 20
+        && (!('occupantUid' in data) || (data.occupantUid is string && data.occupantUid.size() <= 128))
+        && (!('occupantName' in data) || (data.occupantName is string && data.occupantName.size() <= 60))
+        && (!('occupantAvatar' in data) || (data.occupantAvatar is string && data.occupantAvatar.size() <= 350000))
+        && data.isLocked is bool
+        && data.isMuted is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartyMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'text', 'msgType', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'text', 'msgType', 'createdAt'])
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.msgType is string && data.msgType.size() <= 16 && data.msgType in ['text', 'emoji', 'gift', 'game', 'system']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll(['chatId', 'isGroup', 'name', 'participantUids', 'ownerUid', 'lastMessage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['chatId', 'isGroup', 'name', 'description', 'participantUids', 'ownerUid', 'lastMessage', 'createdAt', 'updatedAt'])
+        && data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 128
+        && data.isGroup is bool
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && (!('description' in data) || (data.description is string && data.description.size() <= 160))
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 && data.participantUids[0] is string
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.lastMessage is string && data.lastMessage.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'participantUids', 'text', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'participantUids', 'text', 'mediaUrl', 'createdAt'])
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 && data.participantUids[0] is string
+        && data.text is string && data.text.size() <= 2000
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 450000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWalletTx(data) {
+      return data.keys().hasAll(['uid', 'fimoId', 'type', 'amountDiamonds', 'amountCoins', 'amountBdt', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'type', 'amountDiamonds', 'amountCoins', 'amountBdt', 'provider', 'accountNumber', 'trxId', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
+        && data.type is string && data.type.size() <= 16 && data.type in ['recharge', 'withdraw', 'convert', 'gift', 'gift_receive', 'admin', 'checkin', 'resell', 'resell_receive']
+        && data.amountDiamonds is int && data.amountDiamonds >= 0 && data.amountDiamonds <= 100000000
+        && data.amountCoins is int && data.amountCoins >= 0 && data.amountCoins <= 100000000
+        && data.amountBdt is number && data.amountBdt >= 0 && data.amountBdt <= 10000000
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 32))
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 32))
+        && (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 64))
+        && data.status is string && data.status.size() <= 16 && data.status in ['pending', 'completed', 'rejected']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFollowEdge(data) {
+      return data.keys().hasAll(['followerUid', 'targetUid', 'createdAt'])
+        && data.keys().hasOnly(['followerUid', 'targetUid', 'createdAt'])
+        && data.followerUid is string && data.followerUid.size() >= 1 && data.followerUid.size() <= 128
+        && data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128
+        && data.followerUid != data.targetUid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['uid', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'title', 'body', 'isRead', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 240
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isPanelStaff());
+      allow list: if isPanelStaff() && existing().uid is string;
+      allow create: if isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().uid == adminId
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isCEO() ||
+          (isGlobalOfficial() && (!('email' in incoming()) || incoming().email != 'fimolive.bd@gmail.com')) ||
+          (isCountrySuperAdmin() && ('role' in incoming()) && incoming().role == 'admin' && (!('roles' in incoming()) || incoming().roles.hasOnly(['admin'])) && ('assignedCountry' in incoming()) && incoming().assignedCountry == staffCountry())
+        );
+      allow update: if isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().uid == adminId
+        && incoming().addedByUid == request.auth.uid
+        && (incoming().createdAt == existing().createdAt || incoming().createdAt == request.time)
+        && (
+          isCEO() ||
+          (isGlobalOfficial() && (!('email' in existing()) || existing().email != 'fimolive.bd@gmail.com') && (!('email' in incoming()) || incoming().email != 'fimolive.bd@gmail.com')) ||
+          (isCountrySuperAdmin() && ('role' in incoming()) && incoming().role == 'admin' && (!('roles' in incoming()) || incoming().roles.hasOnly(['admin'])) && ('assignedCountry' in incoming()) && incoming().assignedCountry == staffCountry() && ('role' in existing()) && existing().role == 'admin' && (!('roles' in existing()) || existing().roles.hasOnly(['admin'])) && ('assignedCountry' in existing()) && existing().assignedCountry == staffCountry())
+        );
+      allow delete: if isValidId(adminId) && (
+        isCEO() ||
+        (isGlobalOfficial() && (!('email' in existing()) || existing().email != 'fimolive.bd@gmail.com')) ||
+        (isCountrySuperAdmin() && ('role' in existing()) && existing().role == 'admin' && (!('roles' in existing()) || existing().roles.hasOnly(['admin'])) && ('assignedCountry' in existing()) && existing().assignedCountry == staffCountry())
+      );
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create: if isGlobalStaff()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidAppConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isGlobalStaff()
+        && isValidId(configId)
+        && configId == 'global'
+        && isValidAppConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /homeBanners/{bannerId} {
+      allow get: if isSignedIn() && isValidId(bannerId);
+      allow list: if isSignedIn() && (existing().isActive == true || isGlobalStaff());
+      allow create: if isGlobalStaff()
+        && isValidId(bannerId)
+        && isValidHomeBanner(incoming())
+        && incoming().bannerId == bannerId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isGlobalStaff()
+        && isValidId(bannerId)
+        && isValidHomeBanner(incoming())
+        && incoming().bannerId == existing().bannerId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isGlobalStaff() && isValidId(bannerId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isGlobalStaff() ||
+        (isCountryStaff() && ('countryCode' in existing()) && existing().countryCode == staffCountry())
+      );
+      allow list: if isSignedIn() && (
+        existing().uid == request.auth.uid ||
+        isGlobalStaff() ||
+        (isCountryStaff() && ('countryCode' in existing()) && existing().countryCode == staffCountry())
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivate(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().fimoId != '1000' || isCEO())
+        && incoming().tCoins == 0
+        && incoming().diamonds == 0
+        && incoming().kycVerified == false
+        && (!('isSuspended' in incoming()) || incoming().isSuspended == false)
+        && (!('isReseller' in incoming()) || incoming().isReseller == false)
+        && (!('role' in incoming()) || incoming().role == 'user' || isCEO())
+        && (!('roles' in incoming()) || incoming().roles.size() == 0 || incoming().roles.hasOnly(['user']) || isCEO())
+        && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || isCEO())
+        && (!('hideTags' in incoming()) || incoming().hideTags == false || isCEO())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserPrivate(incoming())
+        && incoming().uid == existing().uid
+        && (incoming().fimoId == existing().fimoId || (isCEO() && isOwner(userId) && incoming().fimoId == '1000'))
+        && (incoming().fimoId != '1000' || isCEO())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isCEO() ||
+          (isGlobalOfficial() && !isTargetUserCEO() && !incomingSetsCEO()) ||
+          (isCountrySuperAdmin()
+            && !isTargetUserCEO()
+            && ('countryCode' in existing())
+            && existing().countryCode == staffCountry()
+            && (!('role' in existing()) || existing().role in ['user', 'reseller', 'admin'])
+            && (!('roles' in existing()) || existing().roles.hasOnly(['user', 'reseller', 'admin']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['kycVerified', 'kycVerifiedAt', 'isSuspended', 'isReseller', 'role', 'roles', 'assignedCountry', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['user', 'reseller', 'admin'])
+            && (!('roles' in incoming()) || incoming().roles.hasOnly(['user', 'reseller', 'admin']))
+            && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
+          ) ||
+          (isCountryAdmin()
+            && !isTargetUserCEO()
+            && ('countryCode' in existing())
+            && existing().countryCode == staffCountry()
+            && (!('role' in existing()) || existing().role in ['user', 'reseller'])
+            && (!('roles' in existing()) || existing().roles.hasOnly(['user', 'reseller']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['kycVerified', 'kycVerifiedAt', 'isSuspended', 'isReseller', 'role', 'roles', 'assignedCountry', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['user', 'reseller'])
+            && (!('roles' in incoming()) || incoming().roles.hasOnly(['user', 'reseller']))
+            && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
+          ) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'language', 'theme', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().kycVerified == true && incoming().diff(existing()).affectedKeys().hasOnly(['kycVerified', 'kycVerifiedAt', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['tCoins', 'diamonds', 'updatedAt']) && incoming().tCoins < existing().tCoins && (
+            (incoming().diamonds == existing().diamonds) ||
+            ((existing().tCoins - incoming().tCoins) >= 10000 && incoming().diamonds > existing().diamonds && (incoming().diamonds - existing().diamonds) <= (existing().tCoins - incoming().tCoins))
+          )) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tCoins', 'lastDailyCheckInAt', 'updatedAt'])
+            && incoming().tCoins == existing().tCoins + 500
+            && incoming().lastDailyCheckInAt == request.time
+            && (!('lastDailyCheckInAt' in existing()) || existing().lastDailyCheckInAt == null || request.time >= existing().lastDailyCheckInAt + duration.value(24, 'h'))
+          ) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diamonds', 'lastGiftReceiverUid', 'updatedAt'])
+            && incoming().diamonds < existing().diamonds
+            && isValidGiftAmount(existing().diamonds - incoming().diamonds)
+            && incoming().lastGiftReceiverUid is string
+            && incoming().lastGiftReceiverUid.size() >= 1
+            && incoming().lastGiftReceiverUid != request.auth.uid
+          ) ||
+          (!isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tCoins', 'updatedAt'])
+            && incoming().tCoins > existing().tCoins
+            && isValidGiftAmount(incoming().tCoins - existing().tCoins)
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastGiftReceiverUid == userId
+            && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == (incoming().tCoins - existing().tCoins)
+          ) ||
+          (isOwner(userId)
+            && (
+              (('isReseller' in existing()) && existing().isReseller == true) ||
+              (('roles' in existing()) && ('reseller' in existing().roles))
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diamonds', 'lastResellReceiverUid', 'updatedAt'])
+            && incoming().diamonds < existing().diamonds
+            && (existing().diamonds - incoming().diamonds) >= 1
+            && (existing().diamonds - incoming().diamonds) <= 10000000
+            && incoming().lastResellReceiverUid is string
+            && incoming().lastResellReceiverUid.size() >= 1
+            && incoming().lastResellReceiverUid != request.auth.uid
+          ) ||
+          (!isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diamonds', 'updatedAt'])
+            && incoming().diamonds > existing().diamonds
+            && (incoming().diamonds - existing().diamonds) >= 1
+            && (incoming().diamonds - existing().diamonds) <= 10000000
+            && isSenderReseller(request.auth.uid)
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastResellReceiverUid == userId
+            && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == (incoming().diamonds - existing().diamonds)
+          )
+        );
+      allow delete: if isCEO() || (isGlobalOfficial() && !isTargetUserCEO());
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isGlobalStaff());
+        allow list: if isSignedIn() && (existing().uid == request.auth.uid || isGlobalStaff());
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notifId)
+          && (
+            isOwner(userId) ||
+            isGlobalStaff() ||
+            (isCountryStaff() && get(/databases/$(database)/documents/users/$(userId)).data.countryCode == staffCountry())
+          )
+          && isValidNotification(incoming())
+          && incoming().uid == userId
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notifId)
+          && (isOwner(userId) || isGlobalStaff())
+          && isValidNotification(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isGlobalStaff());
+      }
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && (
+        existing().isSearchable == true ||
+        existing().uid == request.auth.uid ||
+        isGlobalStaff() ||
+        (isCountryStaff() && existing().countryCode == staffCountry())
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().fimoId != '1000' || isCEO())
+        && incoming().isVerified == false
+        && (!('isReseller' in incoming()) || incoming().isReseller == false)
+        && (!('role' in incoming()) || incoming().role == 'user' || isCEO())
+        && (!('roles' in incoming()) || incoming().roles.size() == 0 || incoming().roles.hasOnly(['user']) || isCEO())
+        && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || isCEO())
+        && (!('hideTags' in incoming()) || incoming().hideTags == false || isCEO())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && (incoming().fimoId == existing().fimoId || (isCEO() && isOwner(userId) && incoming().fimoId == '1000'))
+        && (incoming().fimoId != '1000' || isCEO())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isCEO() ||
+          (isGlobalOfficial() && !isTargetProfileCEO() && !incomingSetsCEO()) ||
+          (isCountrySuperAdmin()
+            && !isTargetProfileCEO()
+            && existing().countryCode == staffCountry()
+            && (!('role' in existing()) || existing().role in ['user', 'reseller', 'admin'])
+            && (!('roles' in existing()) || existing().roles.hasOnly(['user', 'reseller', 'admin']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isVerified', 'isReseller', 'role', 'roles', 'assignedCountry', 'isSearchable', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['user', 'reseller', 'admin'])
+            && (!('roles' in incoming()) || incoming().roles.hasOnly(['user', 'reseller', 'admin']))
+            && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
+          ) ||
+          (isCountryAdmin()
+            && !isTargetProfileCEO()
+            && existing().countryCode == staffCountry()
+            && (!('role' in existing()) || existing().role in ['user', 'reseller'])
+            && (!('roles' in existing()) || existing().roles.hasOnly(['user', 'reseller']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isVerified', 'isReseller', 'role', 'roles', 'assignedCountry', 'isSearchable', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['user', 'reseller'])
+            && (!('roles' in incoming()) || incoming().roles.hasOnly(['user', 'reseller']))
+            && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
+          ) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'avatarUrl', 'coverUrl', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'updatedAt'])
+            && (incoming().isVerified == existing().isVerified || incoming().isVerified == getAfter(/databases/$(database)/documents/users/$(userId)).data.kycVerified)
+          )
+        );
+      allow delete: if isCEO() || (isGlobalOfficial() && !isTargetProfileCEO());
+    }
+
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn() && (existing().visibility == 'public' || existing().authorUid == request.auth.uid || isGlobalStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidSocialPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidSocialPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().authorFimoId == existing().authorFimoId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isGlobalStaff() ||
+          (existing().authorUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'visibility', 'updatedAt'])) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && existing().likesCount > 0
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+            && incoming().commentsCount == existing().commentsCount + 1
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(postId) && (
+        existing().authorUid == request.auth.uid ||
+        isGlobalStaff() ||
+        (isCountryStaff() && ('countryCode' in existing()) && existing().countryCode == staffCountry())
+      );
+
+      match /likes/{likeUid} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(likeUid);
+        allow list: if isSignedIn() && existing().uid == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(likeUid)
+          && isOwner(likeUid)
+          && isValidPostLike(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(likeUid)
+          && isOwner(likeUid)
+          && exists(/databases/$(database)/documents/posts/$(postId));
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId);
+        allow list: if isSignedIn() && existing().authorUid is string;
+        allow create: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && isValidPostComment(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && (existing().authorUid == request.auth.uid || isGlobalStaff())
+          && exists(/databases/$(database)/documents/posts/$(postId));
+      }
+    }
+
+    match /stories/{storyId} {
+      allow get: if isSignedIn() && isValidId(storyId);
+      allow list: if isSignedIn() && (existing().isActive == true || existing().authorUid == request.auth.uid || isGlobalStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(storyId)
+        && isValidStoryItem(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(storyId)
+        && isValidStoryItem(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (isGlobalStaff() || (existing().authorUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isActive'])));
+      allow delete: if isVerifiedUser() && isValidId(storyId) && (existing().authorUid == request.auth.uid || isGlobalStaff());
+    }
+
+    match /partyRooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && (existing().isActive == true || existing().ownerUid == request.auth.uid || isPanelStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidPartyRoom(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().roomId == roomId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidPartyRoom(incoming())
+        && incoming().roomId == existing().roomId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isGlobalStaff() ||
+          (isCountryStaff() && ('countryCode' in existing()) && existing().countryCode == staffCountry() && incoming().diff(existing()).affectedKeys().hasOnly(['isLocked', 'isMutedAll', 'isActive', 'notice', 'updatedAt'])) ||
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'coverUrl', 'description', 'notice', 'isLocked', 'isMutedAll', 'memberCount', 'isActive', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(roomId) && (
+        existing().ownerUid == request.auth.uid ||
+        isGlobalStaff() ||
+        (isCountryStaff() && ('countryCode' in existing()) && existing().countryCode == staffCountry())
+      );
+
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(memberId);
+        allow list: if isSignedIn() && existing().uid is string;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberId)
+          && isOwner(memberId)
+          && isValidPartyMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId));
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberId)
+          && isValidPartyMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId))
+          && (
+            isGlobalStaff() ||
+            get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid ||
+            (isOwner(memberId) && incoming().diff(existing()).affectedKeys().hasOnly(['isMuted', 'displayName', 'avatarUrl']))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(memberId)
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId))
+          && (isOwner(memberId) || get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid || isGlobalStaff());
+      }
+
+      match /seats/{seatId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(seatId);
+        allow list: if isSignedIn() && existing().seatIndex >= 0;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(seatId)
+          && isValidPartySeat(incoming())
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId))
+          && (
+            isGlobalStaff() ||
+            get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/partyRooms/$(roomId)/members/$(request.auth.uid))
+              && incoming().isLocked == false
+              && incoming().occupantUid == request.auth.uid
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(seatId)
+          && isValidPartySeat(incoming())
+          && incoming().seatIndex == existing().seatIndex
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId))
+          && (
+            isGlobalStaff() ||
+            get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/partyRooms/$(roomId)/members/$(request.auth.uid))
+              && !existing().isLocked
+              && (
+                (!('occupantUid' in existing()) && incoming().occupantUid == request.auth.uid) ||
+                (existing().occupantUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isMuted', 'updatedAt'])) ||
+                (existing().occupantUid == request.auth.uid && !('occupantUid' in incoming()))
+              )
+            )
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(seatId)
+          && (get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid || isGlobalStaff());
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId);
+        allow list: if isSignedIn() && existing().senderUid is string;
+        allow create: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && isValidPartyMessage(incoming())
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/partyRooms/$(roomId))
+          && (
+            get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid ||
+            exists(/databases/$(database)/documents/partyRooms/$(roomId)/members/$(request.auth.uid))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/partyRooms/$(roomId)).data.ownerUid == request.auth.uid || isGlobalStaff());
+      }
+    }
+
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && (request.auth.uid in existing().participantUids || isGlobalStaff());
+      allow list: if isSignedIn() && (request.auth.uid in existing().participantUids);
+      allow create: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChatThread(incoming())
+        && incoming().chatId == chatId
+        && incoming().ownerUid == request.auth.uid
+        && request.auth.uid in incoming().participantUids
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChatThread(incoming())
+        && incoming().chatId == existing().chatId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isGlobalStaff() ||
+          (request.auth.uid in existing().participantUids && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])) ||
+          (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'participantUids', 'lastMessage', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(chatId) && (existing().ownerUid == request.auth.uid || isGlobalStaff());
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && (request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantUids || isGlobalStaff());
+        allow list: if isSignedIn() && (request.auth.uid in existing().participantUids);
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().senderUid == request.auth.uid
+          && request.auth.uid in incoming().participantUids
+          && incoming().createdAt == request.time
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantUids;
+        allow delete: if isVerifiedUser() && isValidId(chatId) && isValidId(messageId) && (existing().senderUid == request.auth.uid || isGlobalStaff());
+      }
+    }
+
+    match /walletTransactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().uid == request.auth.uid || isGlobalStaff());
+      allow list: if isSignedIn() && (existing().uid == request.auth.uid || isGlobalStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidWalletTx(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().uid == request.auth.uid && incoming().type in ['recharge', 'withdraw'] && incoming().status == 'pending') ||
+          (incoming().uid == request.auth.uid && incoming().type == 'convert' && incoming().status == 'completed') ||
+          (incoming().uid == request.auth.uid && incoming().type == 'gift' && incoming().status == 'completed' && isValidGiftAmount(incoming().amountDiamonds) && incoming().amountCoins == 0 && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds) ||
+          (incoming().uid != request.auth.uid && incoming().type == 'gift_receive' && incoming().status == 'completed' && incoming().amountDiamonds == 0 && isValidGiftAmount(incoming().amountCoins) && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastGiftReceiverUid == incoming().uid && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountCoins && getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.updatedAt == request.time && (getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.tCoins - get(/databases/$(database)/documents/users/$(incoming().uid)).data.tCoins) == incoming().amountCoins) ||
+          (incoming().uid == request.auth.uid && incoming().type == 'checkin' && incoming().status == 'completed' && incoming().amountCoins == 500 && incoming().amountDiamonds == 0 && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyCheckInAt == request.time) ||
+          (incoming().uid == request.auth.uid && incoming().type == 'resell' && incoming().status == 'completed' && incoming().amountDiamonds >= 1 && incoming().amountDiamonds <= 10000000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && isSenderReseller(request.auth.uid) && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds) ||
+          (incoming().uid != request.auth.uid && incoming().type == 'resell_receive' && incoming().status == 'completed' && incoming().amountDiamonds >= 1 && incoming().amountDiamonds <= 10000000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && isSenderReseller(request.auth.uid) && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastResellReceiverUid == incoming().uid && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds && getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.updatedAt == request.time && (getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.diamonds - get(/databases/$(database)/documents/users/$(incoming().uid)).data.diamonds) == incoming().amountDiamonds) ||
+          (isGlobalStaff() && incoming().type == 'admin' && incoming().status == 'completed')
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidWalletTx(incoming())
+        && isGlobalStaff()
+        && existing().status == 'pending'
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isGlobalStaff();
+    }
+
+    match /follows/{followId} {
+      allow get: if isSignedIn() && isValidId(followId) && (existing().followerUid == request.auth.uid || existing().targetUid == request.auth.uid);
+      allow list: if isSignedIn() && (existing().followerUid == request.auth.uid || existing().targetUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(followId)
+        && isValidFollowEdge(incoming())
+        && incoming().followerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(followId) && existing().followerUid == request.auth.uid;
+    }
+  }
+}

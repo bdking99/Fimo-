@@ -1,0 +1,392 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private user account, PII, wallet balances, and app preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fimoId": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "tCoins": { "type": "number" },
+        "diamonds": { "type": "number" },
+        "kycVerified": { "type": "boolean" },
+        "kycVerifiedAt": { "type": "number" },
+        "language": { "type": "string", "enum": ["en", "bn", "ar", "hi", "zh"] },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "isSuspended": { "type": "boolean" },
+        "isReseller": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["user", "reseller", "admin", "super_admin", "official", "ceo"] },
+        "roles": { "type": "array", "description": "All assigned position roles" },
+        "assignedCountry": { "type": "string", "maxLength": 8 },
+        "hideTags": { "type": "boolean", "description": "CEO stealth option to hide all role tags visually without reducing powers" },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "lastDailyCheckInAt": { "type": "string", "format": "date-time" },
+        "lastGiftReceiverUid": { "type": "string", "maxLength": 128 },
+        "lastResellReceiverUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fimoId", "tCoins", "diamonds", "kycVerified", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly visible social profile without PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fimoId": { "type": "string", "maxLength": 32 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 240 },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "coverUrl": { "type": "string", "maxLength": 350000 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "showLocation": { "type": "boolean" },
+        "isSearchable": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Online", "Busy", "Live", "Party", "Offline"] },
+        "isVerified": { "type": "boolean" },
+        "isReseller": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["user", "reseller", "admin", "super_admin", "official", "ceo"] },
+        "roles": { "type": "array", "description": "All assigned position roles" },
+        "assignedCountry": { "type": "string", "maxLength": 8 },
+        "hideTags": { "type": "boolean", "description": "CEO stealth option to hide all role tags visually without reducing powers" },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fimoId", "displayName", "countryCode", "isSearchable", "status", "isVerified", "createdAt", "updatedAt"]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "Social feed post or short reel",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorFimoId": { "type": "string", "maxLength": 32 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "authorAvatar": { "type": "string", "maxLength": 350000 },
+        "text": { "type": "string", "maxLength": 1200 },
+        "mediaType": { "type": "string", "enum": ["none", "photo", "video", "voice"] },
+        "mediaUrl": { "type": "string", "maxLength": 650000 },
+        "isReel": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["public", "friends"] },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorFimoId", "authorName", "text", "mediaType", "isReel", "visibility", "likesCount", "commentsCount", "createdAt", "updatedAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "User like record on a social post",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a social post",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "text": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "text", "createdAt"]
+    },
+    "StoryItem": {
+      "title": "StoryItem",
+      "description": "Temporary user story",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "text": { "type": "string", "maxLength": 320 },
+        "mediaType": { "type": "string", "enum": ["none", "photo"] },
+        "mediaUrl": { "type": "string", "maxLength": 450000 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "text", "mediaType", "isActive", "createdAt"]
+    },
+    "PartyRoom": {
+      "title": "PartyRoom",
+      "description": "Live voice and chat party room",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerFimoId": { "type": "string", "maxLength": 32 },
+        "ownerName": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["chat", "music", "friends", "fun"] },
+        "coverUrl": { "type": "string", "maxLength": 350000 },
+        "description": { "type": "string", "maxLength": 320 },
+        "notice": { "type": "string", "maxLength": 200 },
+        "seatCount": { "type": "number" },
+        "hasPassword": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "isMutedAll": { "type": "boolean" },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "memberCount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "ownerUid", "ownerFimoId", "ownerName", "name", "category", "seatCount", "hasPassword", "isLocked", "isMutedAll", "memberCount", "isActive", "createdAt", "updatedAt"]
+    },
+    "PartyRoomMember": {
+      "title": "PartyRoomMember",
+      "description": "Audience member inside a party room",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fimoId": { "type": "string", "maxLength": 32 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 350000 },
+        "role": { "type": "string", "enum": ["Owner", "Admin", "Member"] },
+        "isMuted": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fimoId", "displayName", "role", "isMuted", "joinedAt"]
+    },
+    "PartyRoomSeat": {
+      "title": "PartyRoomSeat",
+      "description": "Microphone seat state in a party room",
+      "type": "object",
+      "properties": {
+        "seatIndex": { "type": "number" },
+        "occupantUid": { "type": "string", "maxLength": 128 },
+        "occupantName": { "type": "string", "maxLength": 60 },
+        "occupantAvatar": { "type": "string", "maxLength": 350000 },
+        "isLocked": { "type": "boolean" },
+        "isMuted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seatIndex", "isLocked", "isMuted", "updatedAt"]
+    },
+    "PartyRoomMessage": {
+      "title": "PartyRoomMessage",
+      "description": "Chat, gift, or reaction message in a party room",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "text": { "type": "string", "maxLength": 300 },
+        "msgType": { "type": "string", "enum": ["text", "emoji", "gift", "game", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "text", "msgType", "createdAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Direct or group chat thread",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "maxLength": 128 },
+        "isGroup": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 160 },
+        "participantUids": { "type": "array" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "lastMessage": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "isGroup", "name", "participantUids", "ownerUid", "lastMessage", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a chat thread",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 60 },
+        "participantUids": { "type": "array" },
+        "text": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "participantUids", "text", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Wallet recharge, withdraw, convert, or gift transaction",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fimoId": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["recharge", "withdraw", "convert", "gift", "gift_receive", "admin", "checkin", "resell", "resell_receive"] },
+        "amountDiamonds": { "type": "number" },
+        "amountCoins": { "type": "number" },
+        "amountBdt": { "type": "number" },
+        "provider": { "type": "string", "maxLength": 32 },
+        "accountNumber": { "type": "string", "maxLength": 32 },
+        "trxId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fimoId", "type", "amountDiamonds", "amountCoins", "amountBdt", "status", "createdAt", "updatedAt"]
+    },
+    "FollowEdge": {
+      "title": "FollowEdge",
+      "description": "Follower relationship between two users",
+      "type": "object",
+      "properties": {
+        "followerUid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerUid", "targetUid", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "User notification record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 80 },
+        "body": { "type": "string", "maxLength": 240 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "title", "body", "isRead", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global application configuration controlled by admin",
+      "type": "object",
+      "properties": {
+        "merchantNumber": { "type": "string", "maxLength": 32 },
+        "whatsappNumber": { "type": "string", "maxLength": 32 },
+        "telegramHandle": { "type": "string", "maxLength": 64 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "diamondPricePer10k": { "type": "number" },
+        "coinPayoutPer10k": { "type": "number" },
+        "minWithdrawCoins": { "type": "number" },
+        "announcementText": { "type": "string", "maxLength": 280 },
+        "announcementActive": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["merchantNumber", "whatsappNumber", "telegramHandle", "supportEmail", "diamondPricePer10k", "coinPayoutPer10k", "minWithdrawCoins", "announcementActive", "maintenanceMode", "updatedByUid", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Appointed Global Official, Country Super Admin, or Country Admin user record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "enum": ["admin", "super_admin", "official"] },
+        "roles": { "type": "array", "description": "All assigned staff roles" },
+        "assignedCountry": { "type": "string", "maxLength": 8 },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "addedByUid", "createdAt"]
+    },
+    "HomeBanner": {
+      "title": "HomeBanner",
+      "description": "Promotional banner image displayed above the Home Ranking List",
+      "type": "object",
+      "properties": {
+        "bannerId": { "type": "string", "maxLength": 64 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "title": { "type": "string", "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 140 },
+        "isActive": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bannerId", "imageUrl", "isActive", "order", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Appointed Fimo administrators"
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global Fimo app configuration and announcements"
+    },
+    "/homeBanners/{bannerId}": {
+      "schema": { "$ref": "#/entities/HomeBanner" },
+      "description": "Promotional image banners displayed on the Home page above the ranking list"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user profile, wallet balances, and settings"
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Publicly visible user profile without PII"
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "Social feed posts and short video reels"
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Post like records"
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Post comments"
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/StoryItem" },
+      "description": "User stories"
+    },
+    "/partyRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/PartyRoom" },
+      "description": "Live party rooms"
+    },
+    "/partyRooms/{roomId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/PartyRoomMember" },
+      "description": "Party room audience members"
+    },
+    "/partyRooms/{roomId}/seats/{seatId}": {
+      "schema": { "$ref": "#/entities/PartyRoomSeat" },
+      "description": "Party room microphone seats"
+    },
+    "/partyRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PartyRoomMessage" },
+      "description": "Party room chat and gift messages"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Private 1-on-1 and group chat threads"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages in a chat thread"
+    },
+    "/walletTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Wallet recharge, withdraw, convert, gift, and admin records"
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/FollowEdge" },
+      "description": "Follow relationships"
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user notifications"
+    }
+  }
+}

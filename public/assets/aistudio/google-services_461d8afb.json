@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "1052591168512",
+    "project_id": "fimo-live-bd",
+    "storage_bucket": "fimo-live-bd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1052591168512:android:96282824e2e26a661dcce5",
+        "android_client_info": {
+          "package_name": "com.fimolive.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1052591168512-n8tbbmrse015f9s4efulsg6edb52q3ar.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDFxZFqipJPVgZA3YuZ85Ch2-l7BjHkMno"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1052591168512-n8tbbmrse015f9s4efulsg6edb52q3ar.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

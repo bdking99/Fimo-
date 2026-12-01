@@ -1,0 +1,6 @@
+{
+  "name": "Fimo",
+  "description": "Voice calls, chat, reels, and live party rooms on Fimo.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
