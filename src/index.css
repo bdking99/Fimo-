@@ -93,3 +93,99 @@
   opacity: 0.45;
   flex-shrink: 0;
 }
+
+@keyframes fimo-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fimo-spin-rev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes fimo-pulse-glow {
+  0%,
+  100% {
+    transform: scale(0.98);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes fimo-float-y {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes fimo-svga-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  45%,
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+  }
+}
+
+.fimo-spin-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fimo-spin-slow 9s linear infinite;
+}
+
+.fimo-spin-fast {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fimo-spin-slow 4.8s linear infinite;
+}
+
+.fimo-spin-rev {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fimo-spin-rev 12s linear infinite;
+}
+
+.fimo-pulse-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fimo-pulse-glow 2.8s ease-in-out infinite;
+}
+
+.fimo-float-y {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fimo-float-y 2.6s ease-in-out infinite;
+}
+
+.fimo-svga-shimmer {
+  animation: fimo-svga-sweep 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fimo-spin-slow,
+  .fimo-spin-fast,
+  .fimo-spin-rev,
+  .fimo-pulse-glow,
+  .fimo-float-y,
+  .fimo-svga-shimmer {
+    animation: none !important;
+  }
+}
+

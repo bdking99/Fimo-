@@ -1,4 +1,4 @@
-import {Clapperboard, Home, MessageCircle, Radio} from 'lucide-react';
+import {Home, MessageCircle, Radio, Sparkles} from 'lucide-react';
 import {useFimo} from '../contexts/FimoContext';
 import {FIMO_UI_COPY} from '../data/fimoData';
 
@@ -14,11 +14,13 @@ export function BottomNav() {
     setCurrentPage,
   } = useFimo();
 
-  // Hide bottom nav inside full-screen party room, settings, wallet, kyc, admin
+  // Hide bottom nav inside full-screen party room, settings, wallet, shop, svip, kyc, admin
   if (
     currentPage === 'partyRoom' ||
     currentPage === 'settings' ||
     currentPage === 'wallet' ||
+    currentPage === 'shop' ||
+    currentPage === 'svip' ||
     currentPage === 'kyc' ||
     currentPage === 'admin'
   ) {
@@ -80,7 +82,7 @@ export function BottomNav() {
               currentPage === 'reels' ? 'bg-[#1685f8] text-white shadow-md' : ''
             }`}
           >
-            <Clapperboard className="w-5 h-5" />
+            <Sparkles className="w-5 h-5" />
           </span>
           <span className="text-[10px] mt-0.5">{copy.nav.reels}</span>
         </button>

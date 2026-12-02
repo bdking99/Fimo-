@@ -8,6 +8,8 @@ export type FimoPage =
   | 'partyRoom'
   | 'settings'
   | 'wallet'
+  | 'shop'
+  | 'svip'
   | 'kyc'
   | 'admin';
 export type UserStatus = 'Online' | 'Busy' | 'Live' | 'Party' | 'Offline';
@@ -21,6 +23,8 @@ export interface PublicProfile {
   bio: string;
   avatarUrl?: string;
   coverUrl?: string;
+  avatarFrame?: string;
+  svipLevel?: number;
   countryCode: string;
   showLocation: boolean;
   isSearchable: boolean;
@@ -57,6 +61,9 @@ export interface UserPrivate {
   assignedCountry?: string;
   hideTags?: boolean;
   countryCode?: string;
+  ownedFrames?: string[];
+  avatarFrame?: string;
+  svipLevel?: number;
   lastDailyCheckInAtMs?: number;
   lastGiftReceiverUid?: string;
   lastResellReceiverUid?: string;
@@ -109,6 +116,7 @@ export interface PartySeat {
   occupantUid?: string;
   occupantName?: string;
   occupantAvatar?: string;
+  occupantFrame?: string;
   isLocked: boolean;
   isMuted: boolean;
 }
@@ -188,7 +196,9 @@ export interface WalletTransaction {
     | 'admin'
     | 'checkin'
     | 'resell'
-    | 'resell_receive';
+    | 'resell_receive'
+    | 'shop'
+    | 'svip';
   amountDiamonds: number;
   amountCoins: number;
   amountBdt: number;
@@ -248,4 +258,23 @@ export interface ToastMessage {
   id: number;
   text: string;
   tone?: 'info' | 'success' | 'error';
+}
+
+export type RelationshipType = 'cp' | 'brother' | 'sister';
+export type RelationshipStatus = 'pending' | 'active';
+
+export interface UserRelationship {
+  relId: string;
+  type: RelationshipType;
+  status: RelationshipStatus;
+  requesterUid: string;
+  requesterFimoId?: string;
+  requesterName?: string;
+  targetUid: string;
+  targetFimoId?: string;
+  targetName?: string;
+  participantUids: string[];
+  note?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 }

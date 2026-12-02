@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   BadgeCheck,
   Bell,
+  Camera,
   ChevronRight,
   Crown,
   Eye,
@@ -17,6 +18,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Sun,
   Trash2,
@@ -33,9 +35,13 @@ import {
   fimoCountryFlag,
   fimoCountryName,
 } from '../data/fimoData';
-import type {FimoLanguage} from '../types/fimo';
+import {getSvipTier, normalizeSvipLevel} from '../data/svipTiers';
+import type {FimoLanguage, PublicProfile} from '../types/fimo';
+import {compressImageFile} from '../utils/imageCompress';
+import {FramedAvatar} from './AvatarFrame';
 import {PWAInstallButton} from './PWAInstallButton';
 import {isGlobalLocationRole, ROLE_ORDER, RoleBadgeList, type StaffBadgeRole} from './RoleBadge';
+import {SvipBadge} from './SvipBadge';
 
 export function SettingsSection() {
   const {
@@ -68,12 +74,14 @@ export function SettingsSection() {
   const lang = userPrivate.language || 'en';
   const copy = FIMO_UI_COPY[lang];
   const isCeoTagsHidden = Boolean(userPrivate.hideTags ?? myProfile.hideTags);
+  const currentSvipLevel = normalizeSvipLevel(userPrivate.svipLevel ?? myProfile.svipLevel);
+  const currentSvipTier = getSvipTier(currentSvipLevel);
 
   const [activePanel, setActivePanel] = useState<
     | null
+    | 'editProfile'
     | 'ceoSecret'
     | 'account'
-    | 'svip'
     | 'privacy'
     | 'notifications'
     | 'chat'
@@ -85,6 +93,14 @@ export function SettingsSection() {
     | 'logoutConfirm'
     | 'deleteConfirm'
   >(null);
+
+  const [editName, setEditName] = useState(myProfile.displayName);
+  const [editBio, setEditBio] = useState(myProfile.bio || '');
+  const [editCountry, setEditCountry] = useState((myProfile.countryCode || 'BD').toUpperCase());
+  const [editStatus, setEditStatus] = useState<PublicProfile['status']>(myProfile.status || 'Online');
+  const [editAvatar, setEditAvatar] = useState(myProfile.avatarUrl || '');
+  const [editCover, setEditCover] = useState(myProfile.coverUrl || '');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const [secretRoles, setSecretRoles] = useState<StaffBadgeRole[]>(myRoles.length > 0 ? myRoles : ['ceo']);
   const [secretHideTags, setSecretHideTags] = useState<boolean>(isCeoTagsHidden);
@@ -205,23 +221,19 @@ export function SettingsSection() {
               : 'bg-gradient-to-br from-[#0c2b59] to-[#081d3e] border-[#1c4b85]'
           }`}
         >
-          <div className="w-14 h-14 rounded-full overflow-hidden bg-[#1685f8] text-white font-extrabold text-xl flex items-center justify-center shrink-0 border-2 border-[#38a5ff]">
-            {myProfile.avatarUrl ? (
-              <img
-                src={myProfile.avatarUrl}
-                alt={myProfile.displayName}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              myProfile.displayName.charAt(0).toUpperCase()
-            )}
-          </div>
+          <FramedAvatar
+            src={myProfile.avatarUrl}
+            name={myProfile.displayName}
+            frameId={myProfile.avatarFrame || userPrivate.avatarFrame}
+            size="md"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h2 className="text-base font-extrabold truncate">{myProfile.displayName}</h2>
               {myProfile.isVerified && (
                 <BadgeCheck className="w-4 h-4 text-[#1685f8] shrink-0" />
               )}
+              <SvipBadge level={currentSvipLevel} size="xs" />
             </div>
             <p className="text-xs opacity-75">
               ID: <b>{myProfile.fimoId}</b> · 💎 {userPrivate.diamonds.toLocaleString()} · 🪙{' '}
@@ -343,7 +355,19 @@ export function SettingsSection() {
                 : 'bg-[#0a234c] border-[#19447a] divide-[#133466]'
             }`}
           >
-            <button type="button" onClick={() => navigateTo('me')} className="settings-row">
+            <button
+              type="button"
+              onClick={() => {
+                setEditName(myProfile.displayName || '');
+                setEditBio(myProfile.bio || '');
+                setEditCountry((myProfile.countryCode || 'BD').toUpperCase());
+                setEditStatus(myProfile.status || 'Online');
+                setEditAvatar(myProfile.avatarUrl || '');
+                setEditCover(myProfile.coverUrl || '');
+                setActivePanel('editProfile');
+              }}
+              className="settings-row"
+            >
               <span className="settings-icon">
                 <User className="w-5 h-5" />
               </span>
@@ -425,15 +449,34 @@ export function SettingsSection() {
               <ChevronRight className="w-4 h-4 opacity-50" />
             </button>
 
-            <button type="button" onClick={() => setActivePanel('svip')} className="settings-row">
+            <button type="button" onClick={() => navigateTo('shop')} className="settings-row">
+              <span className="settings-icon">
+                <ShoppingBag className="w-5 h-5 text-[#38a5ff]" />
+              </span>
+              <span className="settings-row-copy">
+                <b>SVGA Frame Shop</b>
+                <small>Browse, buy &amp; equip animated avatar frames</small>
+              </span>
+              <ChevronRight className="w-4 h-4 opacity-50" />
+            </button>
+
+            <button type="button" onClick={() => navigateTo('svip')} className="settings-row">
               <span className="settings-icon">
                 <Crown className="w-5 h-5 text-yellow-400" />
               </span>
               <span className="settings-row-copy">
-                <b>Fimo SVIP Membership</b>
-                <small>Exclusive room frames, entry badges &amp; priority seats</small>
+                <b>Fimo SVIP (1–10)</b>
+                <small>
+                  {currentSvipTier
+                    ? `${currentSvipTier.code} · ${currentSvipTier.title} active — Upgrade up to SVIP 10`
+                    : 'Unlock SVIP 1–10 royal badges, room frames & priority seats'}
+                </small>
               </span>
-              <ChevronRight className="w-4 h-4 opacity-50" />
+              {currentSvipLevel > 0 ? (
+                <SvipBadge level={currentSvipLevel} size="xs" className="shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 opacity-50" />
+              )}
             </button>
           </div>
         </div>
@@ -626,9 +669,9 @@ export function SettingsSection() {
           <div className="w-full max-w-md rounded-2xl border border-[#285a94] bg-[#0a234c] text-white p-5 shadow-2xl max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-extrabold">
+                {activePanel === 'editProfile' && 'Edit Profile'}
                 {activePanel === 'ceoSecret' && 'CEO Secret Power'}
                 {activePanel === 'account' && 'Account Settings'}
-                {activePanel === 'svip' && 'Fimo SVIP Membership'}
                 {activePanel === 'privacy' && 'Privacy & Security'}
                 {activePanel === 'notifications' && 'Notification Settings'}
                 {activePanel === 'chat' && 'Chat Settings'}
@@ -649,6 +692,149 @@ export function SettingsSection() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {activePanel === 'editProfile' && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!editName.trim() || savingProfile) return;
+                  setSavingProfile(true);
+                  try {
+                    await updateProfile({
+                      displayName: editName.trim(),
+                      bio: editBio.trim(),
+                      countryCode: editCountry,
+                      status: editStatus,
+                      avatarUrl: editAvatar,
+                      coverUrl: editCover,
+                    });
+                    setActivePanel(null);
+                  } finally {
+                    setSavingProfile(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="relative h-24 rounded-xl overflow-hidden bg-gradient-to-r from-[#123d78] to-[#1768b7] border border-[#2d588a]">
+                  {editCover && (
+                    <img src={editCover} alt="Cover" className="w-full h-full object-cover" />
+                  )}
+                  <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 text-white text-[11px] font-bold cursor-pointer">
+                    <Camera className="w-3 h-3" />
+                    <span>Cover</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        try {
+                          setEditCover(await compressImageFile(f, 960, 0.75));
+                        } catch {
+                          showToast('কভার ছবি প্রসেস করা যায়নি।', 'error');
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="w-14 h-14 rounded-full bg-[#1685f8] text-white font-extrabold text-xl flex items-center justify-center overflow-hidden border-2 border-[#38a5ff] shrink-0">
+                    {editAvatar ? (
+                      <img src={editAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                    ) : (
+                      (editName || 'F').charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#14396b] border border-[#2d588a] text-xs font-bold cursor-pointer">
+                    <Camera className="w-3.5 h-3.5 text-[#38a5ff]" />
+                    <span>Change Profile Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        try {
+                          setEditAvatar(await compressImageFile(f, 480, 0.78));
+                        } catch {
+                          showToast('প্রোফাইল ছবি প্রসেস করা যায়নি।', 'error');
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <label className="block text-xs text-[#bdd4ef]">
+                  Display Name
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder="Your display name"
+                    className="mt-1 w-full rounded-xl bg-[#061836] border border-[#2d588a] px-3 py-2 text-sm text-white"
+                  />
+                </label>
+
+                <label className="block text-xs text-[#bdd4ef]">
+                  Bio
+                  <textarea
+                    rows={3}
+                    maxLength={240}
+                    value={editBio}
+                    onChange={(e) => setEditBio(e.target.value)}
+                    placeholder="Write something about yourself..."
+                    className="mt-1 w-full rounded-xl bg-[#061836] border border-[#2d588a] px-3 py-2 text-sm text-white"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block text-xs text-[#bdd4ef]">
+                    Country
+                    <select
+                      value={editCountry}
+                      onChange={(e) => setEditCountry(e.target.value)}
+                      className="mt-1 w-full rounded-xl bg-[#061836] border border-[#2d588a] px-2.5 py-2 text-xs text-white"
+                    >
+                      {FIMO_COUNTRY_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {fimoCountryFlag(c)} {fimoCountryName(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block text-xs text-[#bdd4ef]">
+                    Status
+                    <select
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value as PublicProfile['status'])}
+                      className="mt-1 w-full rounded-xl bg-[#061836] border border-[#2d588a] px-2.5 py-2 text-xs text-white"
+                    >
+                      {(['Online', 'Live', 'Party', 'Busy', 'Offline'] as const).map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingProfile || !editName.trim()}
+                  className="w-full py-2.5 rounded-xl bg-[#1685f8] font-bold text-sm text-white disabled:opacity-50"
+                >
+                  {savingProfile ? 'Saving...' : 'Save Profile'}
+                </button>
+              </form>
+            )}
 
             {activePanel === 'ceoSecret' && isCEO && (
               <div className="space-y-3.5 text-xs">
@@ -821,31 +1007,6 @@ export function SettingsSection() {
                   Save Account Info
                 </button>
               </form>
-            )}
-
-            {activePanel === 'svip' && (
-              <div className="space-y-3 text-sm">
-                <div className="rounded-xl bg-gradient-to-r from-amber-500/20 to-yellow-500/10 border border-amber-400/40 p-4 text-center">
-                  <Crown className="w-10 h-10 text-yellow-400 mx-auto mb-2" />
-                  <b className="text-base block">Fimo Royal SVIP</b>
-                  <p className="text-xs text-[#fde68a] mt-1">
-                    Golden Room Entrance · Custom Avatar Frame · Priority Mic Access
-                  </p>
-                </div>
-                <p className="text-xs text-[#c3d9f5]">
-                  SVIP আনলক করতে বা ডায়মন্ড প্যাকেজ নিতে ওয়ালেট থেকে ডায়মন্ড রিচার্জ করুন অথবা অফিসিয়াল সাপোর্টে যোগাযোগ করুন।
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePanel(null);
-                    navigateTo('wallet');
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-extrabold text-sm"
-                >
-                  Open Wallet
-                </button>
-              </div>
             )}
 
             {activePanel === 'privacy' && (

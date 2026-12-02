@@ -81,7 +81,7 @@ export const FIMO_UI_COPY: Record<
 > = {
   en: {
     homeTabs: {join: 'Join', popular: 'Popular', game: 'Game', latest: 'Latest'},
-    nav: {home: 'Home', reels: 'Reels', chat: 'Chat', me: 'Me'},
+    nav: {home: 'Home', reels: 'Moment', chat: 'Chat', me: 'Me'},
     settingsHead: 'Settings',
     settingsSections: {
       profile: 'PROFILE & ACCOUNT',
@@ -95,7 +95,7 @@ export const FIMO_UI_COPY: Record<
   },
   bn: {
     homeTabs: {join: 'জয়েন', popular: 'পপুলার', game: 'গেম', latest: 'লেটেস্ট'},
-    nav: {home: 'হোম', reels: 'রিলস', chat: 'চ্যাট', me: 'প্রোফাইল'},
+    nav: {home: 'হোম', reels: 'মোমেন্ট', chat: 'চ্যাট', me: 'প্রোফাইল'},
     settingsHead: 'সেটিংস',
     settingsSections: {
       profile: 'প্রোফাইল ও অ্যাকাউন্ট',
@@ -109,7 +109,7 @@ export const FIMO_UI_COPY: Record<
   },
   ar: {
     homeTabs: {join: 'انضمام', popular: 'شائع', game: 'ألعاب', latest: 'الأحدث'},
-    nav: {home: 'الرئيسية', reels: 'ريلز', chat: 'دردشة', me: 'أنا'},
+    nav: {home: 'الرئيسية', reels: 'اللحظات', chat: 'دردشة', me: 'أنا'},
     settingsHead: 'الإعدادات',
     settingsSections: {
       profile: 'الحساب والملف الشخصي',
@@ -123,7 +123,7 @@ export const FIMO_UI_COPY: Record<
   },
   hi: {
     homeTabs: {join: 'जॉइन', popular: 'पॉपुलर', game: 'गेम', latest: 'लेटेस्ट'},
-    nav: {home: 'होम', reels: 'रील्स', chat: 'चैट', me: 'प्रोफ़ाइल'},
+    nav: {home: 'होम', reels: 'मोमेंट', chat: 'चैट', me: 'प्रोफ़ाइल'},
     settingsHead: 'सेटिंग्स',
     settingsSections: {
       profile: 'प्रोफ़ाइल और अकाउंट',
@@ -137,7 +137,7 @@ export const FIMO_UI_COPY: Record<
   },
   zh: {
     homeTabs: {join: '加入', popular: '热门', game: '游戏', latest: '最新'},
-    nav: {home: '首页', reels: '短视频', chat: '聊天', me: '我的'},
+    nav: {home: '首页', reels: '动态', chat: '聊天', me: '我的'},
     settingsHead: '设置',
     settingsSections: {
       profile: '资料与账号',

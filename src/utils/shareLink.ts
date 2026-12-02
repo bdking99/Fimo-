@@ -1,8 +1,9 @@
 export function buildProfileShareUrl(fimoId: string, uid?: string): string {
-  const origin =
+  const rawOrigin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : 'https://fimo.app';
+  const origin = rawOrigin.replace('https://ais-dev-', 'https://ais-pre-');
   const params = new URLSearchParams();
   if (fimoId) params.set('id', fimoId);
   if (uid && !uid.startsWith('demo_')) params.set('uid', uid);

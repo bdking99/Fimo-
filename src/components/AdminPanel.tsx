@@ -46,6 +46,7 @@ import {
 import type {AppConfig, UserPrivate, UserRole, WalletTransaction} from '../types/fimo';
 import {compressImageFile, formatRelativeTime} from '../utils/imageCompress';
 import {
+  isCeoLocationRole,
   isGlobalLocationRole,
   ROLE_ORDER,
   RoleBadge,
@@ -693,7 +694,7 @@ export function AdminPanel() {
                 />
               </div>
               <p className="text-[11px] opacity-70 truncate">
-                User ID: <b>{userPrivate.fimoId}</b> · {isGlobalPower ? '🌐 Global' : `${fimoCountryFlag(staffCountry)} ${staffCountry}`} · {firebaseUser?.email}
+                User ID: <b>{userPrivate.fimoId}</b> · {isCEO ? '🌎' : isGlobalPower ? '🌐 Global' : `${fimoCountryFlag(staffCountry)} ${staffCountry}`} · {firebaseUser?.email}
               </p>
             </div>
           </div>
@@ -1450,9 +1451,11 @@ export function AdminPanel() {
                                 <b className="text-sm truncate block">{prof?.displayName || 'Fimo User'}</b>
                                 <p className="text-xs opacity-75 truncate">
                                   ID: <b>{u.fimoId}</b> ·{' '}
-                                  {userIsGlobal
-                                    ? '🌐 Global'
-                                    : `${fimoCountryFlag(prof?.countryCode || u.countryCode || 'BD')} ${prof?.countryCode || u.countryCode || 'BD'}`}{' '}
+                                  {isCeoLocationRole(currentRoles, u.fimoId, u.role)
+                                    ? '🌎'
+                                    : userIsGlobal
+                                      ? '🌐 Global'
+                                      : `${fimoCountryFlag(prof?.countryCode || u.countryCode || 'BD')} ${prof?.countryCode || u.countryCode || 'BD'}`}{' '}
                                   · {u.email || u.uid}
                                 </p>
                                 <RoleBadgeList
@@ -2265,7 +2268,11 @@ export function AdminPanel() {
                               <b className="text-sm truncate block">{prof?.displayName || 'Fimo User'}</b>
                               <p className="text-xs opacity-75 truncate">
                                 ID: <b>{u.fimoId}</b> · 💎 {u.diamonds.toLocaleString()} ·{' '}
-                                {userIsGlobal ? '🌐 Global' : `${fimoCountryFlag(cCode)} ${cCode}`}
+                                {isCeoLocationRole(currentRoles, u.fimoId, u.role)
+                                  ? '🌎'
+                                  : userIsGlobal
+                                    ? '🌐 Global'
+                                    : `${fimoCountryFlag(cCode)} ${cCode}`}
                               </p>
                               <RoleBadgeList
                                 roles={currentRoles}
@@ -2567,7 +2574,7 @@ export function AdminPanel() {
               {(
                 [
                   ['rooms', `Party Rooms (${adminRooms.length})`, Radio],
-                  ['posts', `Posts & Reels (${scopedPosts.length})`, Film],
+                  ['posts', `Posts & Moments (${scopedPosts.length})`, Film],
                   ...(isGlobalPower
                     ? [['stories', `Stories (${stories.length})`, MessageSquareText] as const]
                     : []),

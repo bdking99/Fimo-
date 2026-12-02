@@ -10,6 +10,8 @@ import {OfflineIndicator} from './components/OfflineIndicator';
 import {PartyRoomScreen} from './components/PartyRoomScreen';
 import {ReelsSection} from './components/ReelsSection';
 import {SettingsSection} from './components/SettingsSection';
+import {ShopSection} from './components/ShopSection';
+import {SvipSection} from './components/SvipSection';
 import {UserProfileModal} from './components/UserProfileModal';
 import {WalletSection} from './components/WalletSection';
 import {FimoProvider, useFimo} from './contexts/FimoContext';
@@ -118,6 +120,8 @@ function FimoShell() {
             {currentPage === 'me' && <MeSection />}
             {currentPage === 'settings' && <SettingsSection />}
             {currentPage === 'wallet' && <WalletSection />}
+            {currentPage === 'shop' && <ShopSection />}
+            {currentPage === 'svip' && <SvipSection />}
             {currentPage === 'kyc' && <KycPage />}
             {currentPage === 'admin' && (canAccessAdminPanel ? <AdminPanel /> : <HomeSection />)}
             {currentPage === 'partyRoom' && activeRoom && <PartyRoomScreen />}

@@ -14,6 +14,7 @@ import {
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {useFimo} from '../contexts/FimoContext';
 import {PARTY_GIFTS, PARTY_REACTION_EMOJIS} from '../data/fimoData';
+import {FramedAvatar} from './AvatarFrame';
 
 export function PartyRoomScreen() {
   const {
@@ -29,6 +30,7 @@ export function PartyRoomScreen() {
     minimizePartyRoom,
     takePartySeat,
     leaveMyPartySeat,
+    vacatePartySeat,
     toggleSeatLock,
     toggleMyMicMute,
     sendPartyMessage,
@@ -287,6 +289,18 @@ export function PartyRoomScreen() {
         {activeRoomSeats.map((seat) => {
           const occupied = Boolean(seat.occupantUid);
           const isMe = seat.occupantUid === myProfile.uid;
+          const occupantProf = seat.occupantUid
+            ? publicProfiles.find((p) => p.uid === seat.occupantUid)
+            : undefined;
+          const seatDisplayName = isMe
+            ? myProfile.displayName || seat.occupantName
+            : occupantProf?.displayName || seat.occupantName;
+          const seatAvatarUrl = isMe
+            ? myProfile.avatarUrl || seat.occupantAvatar
+            : occupantProf?.avatarUrl || seat.occupantAvatar;
+          const seatFrameId = isMe
+            ? myProfile.avatarFrame ?? userPrivate.avatarFrame ?? seat.occupantFrame
+            : occupantProf?.avatarFrame ?? seat.occupantFrame;
           return (
             <button
               key={seat.seatIndex}
@@ -299,8 +313,9 @@ export function PartyRoomScreen() {
                     uid: seat.occupantUid,
                     fallbackProfile: {
                       uid: seat.occupantUid,
-                      displayName: seat.occupantName,
-                      avatarUrl: seat.occupantAvatar,
+                      displayName: seatDisplayName,
+                      avatarUrl: seatAvatarUrl,
+                      avatarFrame: seatFrameId,
                     },
                   });
                 } else if (!occupied && !seat.isLocked) {
@@ -310,26 +325,25 @@ export function PartyRoomScreen() {
               className="flex flex-col items-center text-center group"
             >
               <div
-                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border-2 transition ${
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition ${
                   occupied
-                    ? 'border-[#fbbf24] bg-gradient-to-br from-[#2a5da8] to-[#5e38a8] shadow-[0_0_14px_rgba(251,191,36,0.35)]'
+                    ? seatFrameId
+                      ? 'overflow-visible'
+                      : 'border-2 border-[#fbbf24] bg-gradient-to-br from-[#2a5da8] to-[#5e38a8] shadow-[0_0_14px_rgba(251,191,36,0.35)]'
                     : seat.isLocked
-                      ? 'border-red-400/40 bg-white/5 text-red-300'
-                      : 'border-[#fbbf24]/50 bg-white/10 text-[#fbbf24] hover:border-[#fbbf24]'
+                      ? 'border-2 border-red-400/40 bg-white/5 text-red-300'
+                      : 'border-2 border-[#fbbf24]/50 bg-white/10 text-[#fbbf24] hover:border-[#fbbf24]'
                 }`}
               >
                 {occupied ? (
-                  seat.occupantAvatar ? (
-                    <img
-                      src={seat.occupantAvatar}
-                      alt={seat.occupantName}
-                      className="w-full h-full rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="font-extrabold text-base">
-                      {(seat.occupantName || 'U').charAt(0).toUpperCase()}
-                    </span>
-                  )
+                  <FramedAvatar
+                    src={seatAvatarUrl}
+                    name={seatDisplayName || 'U'}
+                    frameId={seatFrameId}
+                    size="md"
+                    showUnframedRing={false}
+                    fallbackClassName="bg-gradient-to-br from-[#2a5da8] to-[#5e38a8] text-white"
+                  />
                 ) : seat.isLocked ? (
                   <Lock className="w-4 h-4" />
                 ) : (
@@ -337,14 +351,14 @@ export function PartyRoomScreen() {
                 )}
 
                 {occupied && seat.isMuted && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-red-600 border-2 border-[#081a3d] flex items-center justify-center">
+                  <span className="absolute -bottom-0.5 -right-0.5 z-20 w-5 h-5 rounded-full bg-red-600 border-2 border-[#081a3d] flex items-center justify-center">
                     <MicOff className="w-2.5 h-2.5 text-white" />
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-[#dbeafe] truncate max-w-[60px] mt-1 font-medium">
                 {occupied
-                  ? seat.occupantName
+                  ? seatDisplayName
                   : seat.isLocked
                     ? 'Locked'
                     : seat.seatIndex === 0
@@ -372,8 +386,14 @@ export function PartyRoomScreen() {
                   : 'bg-black/30 text-white'
             }`}
           >
-            <b className="text-[#69c0ff] mr-1.5">{m.senderName}:</b>
-            <span>{m.text}</span>
+            {m.msgType === 'system' ? (
+              <span>🎙️ {m.text}</span>
+            ) : (
+              <>
+                <b className="text-[#69c0ff] mr-1.5">{m.senderName}:</b>
+                <span>{m.text}</span>
+              </>
+            )}
           </div>
         ))}
       </div>
@@ -528,6 +548,20 @@ export function PartyRoomScreen() {
                   className="w-full py-2.5 rounded-xl bg-[#1685f8] text-sm font-bold"
                 >
                   View Profile
+                </button>
+              )}
+            {isOwner &&
+              activeRoomSeats[seatMenuIdx]?.occupantUid &&
+              activeRoomSeats[seatMenuIdx]?.occupantUid !== myProfile.uid && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void vacatePartySeat(seatMenuIdx);
+                    setSeatMenuIdx(null);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-red-600/80 text-sm font-semibold"
+                >
+                  Remove from Seat
                 </button>
               )}
             {isOwner && (

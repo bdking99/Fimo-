@@ -8,11 +8,9 @@ import {
   Crown,
   Gamepad2,
   Gift,
-  Heart,
   Home,
   Lock,
   Megaphone,
-  MessageSquare,
   Plus,
   Search,
   ShieldCheck,
@@ -25,9 +23,10 @@ import {useFimo} from '../contexts/FimoContext';
 import {FIMO_UI_COPY, fimoCountryFlag, matchesExactIdOrText} from '../data/fimoData';
 import type {PartyCategory, PartyRoom} from '../types/fimo';
 import {formatRelativeTime} from '../utils/imageCompress';
+import {FramedAvatar} from './AvatarFrame';
 import {CreatePartyRoomModal} from './CreatePartyRoomModal';
 import {PWAInstallButton} from './PWAInstallButton';
-import {isGlobalLocationRole, resolveUserRoles} from './RoleBadge';
+import {isCeoLocationRole, isGlobalLocationRole, resolveUserRoles} from './RoleBadge';
 
 export function HomeSection() {
   const {
@@ -36,9 +35,6 @@ export function HomeSection() {
     partyRooms,
     joinPartyRoom,
     posts,
-    toggleLikePost,
-    addCommentToPost,
-    createPost,
     publicProfiles,
     visitUserProfile,
     notifications,
@@ -67,8 +63,6 @@ export function HomeSection() {
   const [featureModal, setFeatureModal] = useState<'ranking' | 'events' | null>(null);
   const [passwordRoom, setPasswordRoom] = useState<PartyRoom | null>(null);
   const [roomPassInput, setRoomPassInput] = useState('');
-  const [quickPostText, setQuickPostText] = useState('');
-  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [gameChoice, setGameChoice] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -157,13 +151,6 @@ export function HomeSection() {
     const target = passwordRoom;
     setPasswordRoom(null);
     void joinPartyRoom(target);
-  };
-
-  const handleQuickPost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickPostText.trim()) return;
-    await createPost({text: quickPostText, mediaType: 'none'});
-    setQuickPostText('');
   };
 
   const playMiniGame = (pick: 'Rock' | 'Paper' | 'Scissors') => {
@@ -706,29 +693,34 @@ export function HomeSection() {
                   }
                   className="flex flex-col items-center w-16 shrink-0 text-center"
                 >
-                  <div className="relative w-12 h-12 rounded-full border-2 border-[#1cbcff] bg-gradient-to-br from-[#3478c6] to-[#633eb8] flex items-center justify-center text-white font-bold overflow-hidden">
-                    {u.avatarUrl ? (
-                      <img src={u.avatarUrl} alt={u.displayName} className="w-full h-full object-cover" />
-                    ) : (
-                      u.displayName.charAt(0).toUpperCase()
-                    )}
-                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22e879] border-2 border-[#0b2551]" />
+                  <div className="relative pt-1 flex items-center justify-center">
+                    <FramedAvatar
+                      src={u.avatarUrl}
+                      name={u.displayName}
+                      frameId={u.avatarFrame}
+                      size="md"
+                      showUnframedRing={!u.avatarFrame}
+                      fallbackClassName="bg-gradient-to-br from-[#3478c6] to-[#633eb8] text-white"
+                    />
+                    <span className="absolute bottom-0 right-0 z-20 w-3 h-3 rounded-full bg-[#22e879] border-2 border-[#0b2551]" />
                   </div>
                   <span className="text-[11px] font-semibold truncate w-full mt-1">
                     {u.displayName}
                   </span>
                   <span className="text-[10px] opacity-70">
-                    {isGlobalLocationRole(
-                      resolveUserRoles({
-                        role: u.role,
-                        roles: u.roles,
-                        isReseller: u.isReseller,
-                        fimoId: u.fimoId,
-                      }),
-                      u.fimoId,
-                    )
-                      ? '🌐'
-                      : fimoCountryFlag(u.countryCode)}{' '}
+                    {isCeoLocationRole(u.roles, u.fimoId, u.role)
+                      ? '🌎'
+                      : isGlobalLocationRole(
+                            resolveUserRoles({
+                              role: u.role,
+                              roles: u.roles,
+                              isReseller: u.isReseller,
+                              fimoId: u.fimoId,
+                            }),
+                            u.fimoId,
+                          )
+                        ? '🌐'
+                        : fimoCountryFlag(u.countryCode)}{' '}
                     ID:{u.fimoId}
                   </span>
                 </button>
@@ -736,172 +728,6 @@ export function HomeSection() {
             </div>
           </div>
         )}
-
-        {/* QUICK COMPOSER + COMMUNITY FEED */}
-        <div className="space-y-3 pt-1">
-          <form
-            onSubmit={handleQuickPost}
-            className={`rounded-2xl border p-3 flex items-center gap-2.5 ${
-              isLight ? 'bg-white border-slate-200' : 'bg-[#0d2a54] border-[#1d4778]'
-            }`}
-          >
-            <div className="w-9 h-9 rounded-full bg-[#1685f8] text-white font-bold flex items-center justify-center shrink-0 overflow-hidden">
-              {myProfile.avatarUrl ? (
-                <img src={myProfile.avatarUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                myProfile.displayName.charAt(0).toUpperCase()
-              )}
-            </div>
-            <input
-              type="text"
-              value={quickPostText}
-              onChange={(e) => setQuickPostText(e.target.value)}
-              placeholder="What's on your mind on Fimo?"
-              maxLength={500}
-              className={`flex-1 bg-transparent text-sm outline-none ${
-                isLight ? 'text-slate-900 placeholder:text-slate-400' : 'text-white placeholder:text-[#9bb9dc]'
-              }`}
-            />
-            <button
-              type="submit"
-              className="px-3.5 py-1.5 rounded-xl bg-[#1685f8] text-white text-xs font-bold shrink-0"
-            >
-              Post
-            </button>
-          </form>
-
-          {posts.map((post) => (
-              <article
-                key={post.id}
-                className={`rounded-2xl border overflow-hidden ${
-                  isLight ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#0d2a54] border-[#1c4678]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    void visitUserProfile({
-                      uid: post.authorUid,
-                      fimoId: post.authorFimoId,
-                      fallbackProfile: {
-                        uid: post.authorUid,
-                        fimoId: post.authorFimoId,
-                        displayName: post.authorName,
-                        avatarUrl: post.authorAvatar,
-                      },
-                    })
-                  }
-                  className="w-full flex items-center gap-2.5 p-3.5 pb-2 text-left hover:opacity-90 transition"
-                >
-                  <div className="w-9 h-9 rounded-full bg-[#1c5795] text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
-                    {post.authorAvatar ? (
-                      <img src={post.authorAvatar} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      post.authorName.charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <b className="block text-sm truncate">{post.authorName}</b>
-                    <small className="text-[11px] opacity-70">
-                      ID: {post.authorFimoId} · {formatRelativeTime(post.createdAtMs)}
-                    </small>
-                  </div>
-                </button>
-
-              {post.text && (
-                <p className="px-3.5 pb-2.5 text-sm leading-relaxed whitespace-pre-wrap">
-                  {post.text}
-                </p>
-              )}
-
-              {post.mediaType === 'photo' && post.mediaUrl && (
-                <img
-                  src={post.mediaUrl}
-                  alt="Post attachment"
-                  className="w-full max-h-80 object-cover bg-black"
-                />
-              )}
-
-              {post.mediaType === 'video' && post.mediaUrl && (
-                <video
-                  src={post.mediaUrl}
-                  controls
-                  playsInline
-                  className="w-full max-h-80 bg-black"
-                />
-              )}
-
-              {post.mediaType === 'voice' && post.mediaUrl && (
-                <audio src={post.mediaUrl} controls className="w-full px-3.5 pb-2" />
-              )}
-
-              <div className="flex items-center justify-between px-3.5 py-2 border-t border-white/10 text-xs">
-                <button
-                  type="button"
-                  onClick={() => void toggleLikePost(post.id)}
-                  className={`flex items-center gap-1.5 font-semibold py-1 px-2 rounded-lg ${
-                    post.likedByMe ? 'text-[#ff477e]' : 'opacity-80 hover:opacity-100'
-                  }`}
-                >
-                  <Heart className={`w-4 h-4 ${post.likedByMe ? 'fill-current' : ''}`} />
-                  <span>{post.likesCount} Likes</span>
-                </button>
-                <span className="flex items-center gap-1.5 opacity-80">
-                  <MessageSquare className="w-4 h-4" />
-                  <span>{post.commentsCount} Comments</span>
-                </span>
-              </div>
-
-              {post.comments && post.comments.length > 0 && (
-                <div className="px-3.5 pb-2 space-y-1.5">
-                  {post.comments.slice(-2).map((c) => (
-                    <div
-                      key={c.id}
-                      className={`rounded-xl px-3 py-1.5 text-xs ${
-                        isLight ? 'bg-slate-100 text-slate-800' : 'bg-[#102f59] text-[#d8e8fa]'
-                      }`}
-                    >
-                      <b className="mr-1.5">{c.authorName}:</b>
-                      <span>{c.text}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const val = commentInputs[post.id] || '';
-                  if (!val.trim()) return;
-                  void addCommentToPost(post.id, val);
-                  setCommentInputs((prev) => ({...prev, [post.id]: ''}));
-                }}
-                className="flex items-center gap-2 px-3.5 pb-3 pt-1"
-              >
-                <input
-                  type="text"
-                  value={commentInputs[post.id] || ''}
-                  onChange={(e) =>
-                    setCommentInputs((prev) => ({...prev, [post.id]: e.target.value}))
-                  }
-                  placeholder="Write a comment..."
-                  maxLength={500}
-                  className={`flex-1 rounded-full px-3.5 py-1.5 text-xs outline-none border ${
-                    isLight
-                      ? 'bg-slate-50 border-slate-200 text-slate-900'
-                      : 'bg-[#071f40] border-[#315780] text-white'
-                  }`}
-                />
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-full bg-[#1685f8] text-white text-xs font-bold"
-                >
-                  Send
-                </button>
-              </form>
-            </article>
-          ))}
-        </div>
       </div>
 
       {/* Create Room Modal */}
@@ -1019,31 +845,28 @@ export function HomeSection() {
                     }}
                     className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0f2f60] cursor-pointer hover:bg-[#153e7c] transition"
                   >
-                    <div className="w-9 h-9 rounded-full bg-[#1685f8] flex items-center justify-center font-bold overflow-hidden shrink-0">
-                      {u.avatarUrl ? (
-                        <img
-                          src={u.avatarUrl}
-                          alt={u.displayName}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        u.displayName.charAt(0).toUpperCase()
-                      )}
-                    </div>
+                    <FramedAvatar
+                      src={u.avatarUrl}
+                      name={u.displayName}
+                      frameId={u.avatarFrame}
+                      size="xs"
+                    />
                     <div className="flex-1 min-w-0">
                       <b className="block text-xs truncate">{u.displayName}</b>
                       <small className="text-[11px] text-[#9bb9dc]">
-                        {isGlobalLocationRole(
-                          resolveUserRoles({
-                            role: u.role,
-                            roles: u.roles,
-                            isReseller: u.isReseller,
-                            fimoId: u.fimoId,
-                          }),
-                          u.fimoId,
-                        )
-                          ? '🌐 Global'
-                          : fimoCountryFlag(u.countryCode)}{' '}
+                        {isCeoLocationRole(u.roles, u.fimoId, u.role)
+                          ? '🌎'
+                          : isGlobalLocationRole(
+                                resolveUserRoles({
+                                  role: u.role,
+                                  roles: u.roles,
+                                  isReseller: u.isReseller,
+                                  fimoId: u.fimoId,
+                                }),
+                                u.fimoId,
+                              )
+                            ? '🌐 Global'
+                            : fimoCountryFlag(u.countryCode)}{' '}
                         · ID: {u.fimoId}
                       </small>
                     </div>
@@ -1074,10 +897,18 @@ export function HomeSection() {
 
               {(searchKind === 'all' || searchKind === 'posts') &&
                 searchResults.matchedPosts.map((p) => (
-                  <div key={p.id} className="p-2.5 rounded-xl bg-[#0f2f60]">
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setShowSearchModal(false);
+                      navigateTo('reels');
+                    }}
+                    className="w-full text-left p-2.5 rounded-xl bg-[#0f2f60] hover:bg-[#153e7c] transition"
+                  >
                     <b className="block text-xs">{p.authorName}</b>
                     <p className="text-xs text-[#c8dcf5] line-clamp-2 mt-0.5">{p.text}</p>
-                  </div>
+                  </button>
                 ))}
             </div>
           </div>
@@ -1310,17 +1141,19 @@ export function HomeSection() {
                       </small>
                     </div>
                     <span>
-                      {isGlobalLocationRole(
-                        resolveUserRoles({
-                          role: u.role,
-                          roles: u.roles,
-                          isReseller: u.isReseller,
-                          fimoId: u.fimoId,
-                        }),
-                        u.fimoId,
-                      )
-                        ? '🌐'
-                        : fimoCountryFlag(u.countryCode)}
+                      {isCeoLocationRole(u.roles, u.fimoId, u.role)
+                        ? '🌎'
+                        : isGlobalLocationRole(
+                              resolveUserRoles({
+                                role: u.role,
+                                roles: u.roles,
+                                isReseller: u.isReseller,
+                                fimoId: u.fimoId,
+                              }),
+                              u.fimoId,
+                            )
+                          ? '🌐'
+                          : fimoCountryFlag(u.countryCode)}
                     </span>
                   </button>
                 ))}

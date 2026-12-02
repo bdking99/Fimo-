@@ -150,7 +150,7 @@ service cloud.firestore {
 
     function isValidUserPrivate(data) {
       return data.keys().hasAll(['uid', 'fimoId', 'tCoins', 'diamonds', 'kycVerified', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fimoId', 'email', 'phone', 'tCoins', 'diamonds', 'kycVerified', 'kycVerifiedAt', 'language', 'theme', 'isSuspended', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'countryCode', 'lastDailyCheckInAt', 'lastGiftReceiverUid', 'lastResellReceiverUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'email', 'phone', 'tCoins', 'diamonds', 'kycVerified', 'kycVerifiedAt', 'language', 'theme', 'isSuspended', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'countryCode', 'ownedFrames', 'avatarFrame', 'svipLevel', 'lastDailyCheckInAt', 'lastGiftReceiverUid', 'lastResellReceiverUid', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
@@ -168,6 +168,9 @@ service cloud.firestore {
         && (!('assignedCountry' in data) || (data.assignedCountry is string && data.assignedCountry.size() <= 8))
         && (!('hideTags' in data) || data.hideTags is bool)
         && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8))
+        && (!('ownedFrames' in data) || (data.ownedFrames is list && data.ownedFrames.size() <= 40 && (data.ownedFrames.size() == 0 || data.ownedFrames[0] is string)))
+        && (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 48))
+        && (!('svipLevel' in data) || (data.svipLevel is int && data.svipLevel >= 0 && data.svipLevel <= 10))
         && (!('lastDailyCheckInAt' in data) || data.lastDailyCheckInAt is timestamp)
         && (!('lastGiftReceiverUid' in data) || (data.lastGiftReceiverUid is string && data.lastGiftReceiverUid.size() <= 128))
         && (!('lastResellReceiverUid' in data) || (data.lastResellReceiverUid is string && data.lastResellReceiverUid.size() <= 128))
@@ -181,13 +184,15 @@ service cloud.firestore {
 
     function isValidPublicProfile(data) {
       return data.keys().hasAll(['uid', 'fimoId', 'displayName', 'countryCode', 'isSearchable', 'status', 'isVerified', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'fimoId', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'followersCount', 'followingCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fimoId', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'avatarFrame', 'svipLevel', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'isReseller', 'role', 'roles', 'assignedCountry', 'hideTags', 'followersCount', 'followingCount', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 350000))
         && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 350000))
+        && (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 48))
+        && (!('svipLevel' in data) || (data.svipLevel is int && data.svipLevel >= 0 && data.svipLevel <= 10))
         && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 8
         && (!('showLocation' in data) || data.showLocation is bool)
         && data.isSearchable is bool
@@ -301,11 +306,12 @@ service cloud.firestore {
 
     function isValidPartySeat(data) {
       return data.keys().hasAll(['seatIndex', 'isLocked', 'isMuted', 'updatedAt'])
-        && data.keys().hasOnly(['seatIndex', 'occupantUid', 'occupantName', 'occupantAvatar', 'isLocked', 'isMuted', 'updatedAt'])
+        && data.keys().hasOnly(['seatIndex', 'occupantUid', 'occupantName', 'occupantAvatar', 'occupantFrame', 'isLocked', 'isMuted', 'updatedAt'])
         && data.seatIndex is int && data.seatIndex >= 0 && data.seatIndex < 20
         && (!('occupantUid' in data) || (data.occupantUid is string && data.occupantUid.size() <= 128))
         && (!('occupantName' in data) || (data.occupantName is string && data.occupantName.size() <= 60))
         && (!('occupantAvatar' in data) || (data.occupantAvatar is string && data.occupantAvatar.size() <= 350000))
+        && (!('occupantFrame' in data) || (data.occupantFrame is string && data.occupantFrame.size() <= 48))
         && data.isLocked is bool
         && data.isMuted is bool
         && data.updatedAt is timestamp;
@@ -351,7 +357,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'fimoId', 'type', 'amountDiamonds', 'amountCoins', 'amountBdt', 'provider', 'accountNumber', 'trxId', 'status', 'note', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.fimoId is string && data.fimoId.size() >= 1 && data.fimoId.size() <= 32
-        && data.type is string && data.type.size() <= 16 && data.type in ['recharge', 'withdraw', 'convert', 'gift', 'gift_receive', 'admin', 'checkin', 'resell', 'resell_receive']
+        && data.type is string && data.type.size() <= 16 && data.type in ['recharge', 'withdraw', 'convert', 'gift', 'gift_receive', 'admin', 'checkin', 'resell', 'resell_receive', 'shop', 'svip']
         && data.amountDiamonds is int && data.amountDiamonds >= 0 && data.amountDiamonds <= 100000000
         && data.amountCoins is int && data.amountCoins >= 0 && data.amountCoins <= 100000000
         && data.amountBdt is number && data.amountBdt >= 0 && data.amountBdt <= 10000000
@@ -383,9 +389,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidRelationship(data) {
+      return data.keys().hasAll(['relId', 'type', 'status', 'requesterUid', 'targetUid', 'participantUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['relId', 'type', 'status', 'requesterUid', 'requesterFimoId', 'requesterName', 'targetUid', 'targetFimoId', 'targetName', 'participantUids', 'note', 'createdAt', 'updatedAt'])
+        && data.relId is string && data.relId.size() >= 1 && data.relId.size() <= 128
+        && data.type is string && data.type.size() <= 12 && data.type in ['cp', 'brother', 'sister']
+        && data.status is string && data.status.size() <= 12 && data.status in ['pending', 'active']
+        && data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128
+        && data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128
+        && data.requesterUid != data.targetUid
+        && (!('requesterFimoId' in data) || (data.requesterFimoId is string && data.requesterFimoId.size() <= 32))
+        && (!('requesterName' in data) || (data.requesterName is string && data.requesterName.size() <= 60))
+        && (!('targetFimoId' in data) || (data.targetFimoId is string && data.targetFimoId.size() <= 32))
+        && (!('targetName' in data) || (data.targetName is string && data.targetName.size() <= 60))
+        && data.participantUids is list && data.participantUids.size() == 2 && data.participantUids[0] is string && data.participantUids[1] is string && (data.requesterUid in data.participantUids) && (data.targetUid in data.participantUids)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isPanelStaff());
-      allow list: if isPanelStaff() && existing().uid is string;
+      allow list: if isGlobalStaff() || (isCountryStaff() && existing().assignedCountry == staffCountry());
       allow create: if isValidId(adminId)
         && isValidAdminUser(incoming())
         && incoming().uid == adminId
@@ -475,6 +500,9 @@ service cloud.firestore {
         && (!('roles' in incoming()) || incoming().roles.size() == 0 || incoming().roles.hasOnly(['user']) || isCEO())
         && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || isCEO())
         && (!('hideTags' in incoming()) || incoming().hideTags == false || isCEO())
+        && (!('ownedFrames' in incoming()) || incoming().ownedFrames.size() == 0)
+        && (!('avatarFrame' in incoming()) || incoming().avatarFrame == '')
+        && (!('svipLevel' in incoming()) || incoming().svipLevel == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -510,7 +538,7 @@ service cloud.firestore {
             && (!('roles' in incoming()) || incoming().roles.hasOnly(['user', 'reseller']))
             && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
           ) ||
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'language', 'theme', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'language', 'theme', 'countryCode', 'updatedAt'])) ||
           (isOwner(userId) && incoming().kycVerified == true && incoming().diff(existing()).affectedKeys().hasOnly(['kycVerified', 'kycVerifiedAt', 'updatedAt'])) ||
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['tCoins', 'diamonds', 'updatedAt']) && incoming().tCoins < existing().tCoins && (
             (incoming().diamonds == existing().diamonds) ||
@@ -560,6 +588,36 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time
             && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastResellReceiverUid == userId
             && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == (incoming().diamonds - existing().diamonds)
+          ) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diamonds', 'ownedFrames', 'avatarFrame', 'updatedAt'])
+            && incoming().diamonds < existing().diamonds
+            && (existing().diamonds - incoming().diamonds) >= 300
+            && (existing().diamonds - incoming().diamonds) <= 500000
+            && incoming().ownedFrames is list
+            && (
+              (!('ownedFrames' in existing()) && incoming().ownedFrames.size() == 1) ||
+              (('ownedFrames' in existing()) && incoming().ownedFrames.size() == existing().ownedFrames.size() + 1 && incoming().ownedFrames.hasAll(existing().ownedFrames))
+            )
+            && incoming().avatarFrame is string
+            && incoming().avatarFrame.size() >= 1
+            && incoming().avatarFrame in incoming().ownedFrames
+          ) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['avatarFrame', 'updatedAt'])
+            && incoming().avatarFrame is string
+            && (incoming().avatarFrame == '' || (('ownedFrames' in existing()) && (incoming().avatarFrame in existing().ownedFrames)))
+          ) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['diamonds', 'svipLevel', 'updatedAt'])
+            && incoming().diamonds < existing().diamonds
+            && (existing().diamonds - incoming().diamonds) >= 1000
+            && (existing().diamonds - incoming().diamonds) <= 5000000
+            && ('svipLevel' in incoming())
+            && incoming().svipLevel is int
+            && incoming().svipLevel >= 1
+            && incoming().svipLevel <= 10
+            && (!('svipLevel' in existing()) || incoming().svipLevel > existing().svipLevel)
           )
         );
       allow delete: if isCEO() || (isGlobalOfficial() && !isTargetUserCEO());
@@ -610,6 +668,8 @@ service cloud.firestore {
         && (!('roles' in incoming()) || incoming().roles.size() == 0 || incoming().roles.hasOnly(['user']) || isCEO())
         && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || isCEO())
         && (!('hideTags' in incoming()) || incoming().hideTags == false || isCEO())
+        && (!('avatarFrame' in incoming()) || incoming().avatarFrame == '')
+        && (!('svipLevel' in incoming()) || incoming().svipLevel == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -644,8 +704,10 @@ service cloud.firestore {
             && (!('assignedCountry' in incoming()) || incoming().assignedCountry == '' || incoming().assignedCountry == staffCountry())
           ) ||
           (isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'avatarUrl', 'coverUrl', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'avatarUrl', 'coverUrl', 'avatarFrame', 'svipLevel', 'countryCode', 'showLocation', 'isSearchable', 'status', 'isVerified', 'updatedAt'])
             && (incoming().isVerified == existing().isVerified || incoming().isVerified == getAfter(/databases/$(database)/documents/users/$(userId)).data.kycVerified)
+            && (!('avatarFrame' in incoming()) || incoming().avatarFrame == '' || (('avatarFrame' in existing()) && incoming().avatarFrame == existing().avatarFrame) || (('ownedFrames' in getAfter(/databases/$(database)/documents/users/$(userId)).data) && (incoming().avatarFrame in getAfter(/databases/$(database)/documents/users/$(userId)).data.ownedFrames)))
+            && (!('svipLevel' in incoming()) || incoming().svipLevel == 0 || (('svipLevel' in existing()) && incoming().svipLevel == existing().svipLevel) || (('svipLevel' in getAfter(/databases/$(database)/documents/users/$(userId)).data) && getAfter(/databases/$(database)/documents/users/$(userId)).data.svipLevel == incoming().svipLevel))
           )
         );
       allow delete: if isCEO() || (isGlobalOfficial() && !isTargetProfileCEO());
@@ -780,7 +842,7 @@ service cloud.firestore {
 
       match /members/{memberId} {
         allow get: if isSignedIn() && isValidId(roomId) && isValidId(memberId);
-        allow list: if isSignedIn() && existing().uid is string;
+        allow list: if isSignedIn() && existing().uid > '';
         allow create: if isVerifiedUser()
           && isValidId(roomId)
           && isValidId(memberId)
@@ -841,7 +903,7 @@ service cloud.firestore {
               && !existing().isLocked
               && (
                 (!('occupantUid' in existing()) && incoming().occupantUid == request.auth.uid) ||
-                (existing().occupantUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isMuted', 'updatedAt'])) ||
+                (existing().occupantUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['isMuted', 'occupantFrame', 'updatedAt'])) ||
                 (existing().occupantUid == request.auth.uid && !('occupantUid' in incoming()))
               )
             )
@@ -854,7 +916,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId);
-        allow list: if isSignedIn() && existing().senderUid is string;
+        allow list: if isSignedIn() && existing().senderUid > '';
         allow create: if isVerifiedUser()
           && isValidId(roomId)
           && isValidId(messageId)
@@ -929,6 +991,8 @@ service cloud.firestore {
           (incoming().uid == request.auth.uid && incoming().type == 'checkin' && incoming().status == 'completed' && incoming().amountCoins == 500 && incoming().amountDiamonds == 0 && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyCheckInAt == request.time) ||
           (incoming().uid == request.auth.uid && incoming().type == 'resell' && incoming().status == 'completed' && incoming().amountDiamonds >= 1 && incoming().amountDiamonds <= 10000000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && isSenderReseller(request.auth.uid) && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds) ||
           (incoming().uid != request.auth.uid && incoming().type == 'resell_receive' && incoming().status == 'completed' && incoming().amountDiamonds >= 1 && incoming().amountDiamonds <= 10000000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && isSenderReseller(request.auth.uid) && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastResellReceiverUid == incoming().uid && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds && getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.updatedAt == request.time && (getAfter(/databases/$(database)/documents/users/$(incoming().uid)).data.diamonds - get(/databases/$(database)/documents/users/$(incoming().uid)).data.diamonds) == incoming().amountDiamonds) ||
+          (incoming().uid == request.auth.uid && incoming().type == 'shop' && incoming().status == 'completed' && incoming().amountDiamonds >= 300 && incoming().amountDiamonds <= 500000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds) ||
+          (incoming().uid == request.auth.uid && incoming().type == 'svip' && incoming().status == 'completed' && incoming().amountDiamonds >= 1000 && incoming().amountDiamonds <= 5000000 && incoming().amountCoins == 0 && incoming().amountBdt == 0 && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.updatedAt == request.time && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds - getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.diamonds) == incoming().amountDiamonds) ||
           (isGlobalStaff() && incoming().type == 'admin' && incoming().status == 'completed')
         );
       allow update: if isVerifiedUser()
@@ -952,6 +1016,35 @@ service cloud.firestore {
         && incoming().followerUid == request.auth.uid
         && incoming().createdAt == request.time;
       allow delete: if isVerifiedUser() && isValidId(followId) && existing().followerUid == request.auth.uid;
+    }
+
+    match /relationships/{relId} {
+      allow get: if isSignedIn() && isValidId(relId) && (existing().status == 'active' || (request.auth.uid in existing().participantUids));
+      allow list: if isSignedIn() && (existing().status == 'active' || (request.auth.uid in existing().participantUids));
+      allow create: if isVerifiedUser()
+        && isValidId(relId)
+        && isValidRelationship(incoming())
+        && incoming().relId == relId
+        && incoming().requesterUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().targetUid));
+      allow update: if isVerifiedUser()
+        && isValidId(relId)
+        && isValidRelationship(incoming())
+        && incoming().relId == existing().relId
+        && incoming().type == existing().type
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().targetUid == existing().targetUid
+        && incoming().participantUids == existing().participantUids
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status == 'active'
+        && request.auth.uid == existing().targetUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(relId) && ((request.auth.uid in existing().participantUids) || isGlobalStaff());
     }
   }
 }

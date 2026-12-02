@@ -25,6 +25,9 @@
         "lastDailyCheckInAt": { "type": "string", "format": "date-time" },
         "lastGiftReceiverUid": { "type": "string", "maxLength": 128 },
         "lastResellReceiverUid": { "type": "string", "maxLength": 128 },
+        "ownedFrames": { "type": "array", "description": "Purchased SVGA avatar frame IDs" },
+        "avatarFrame": { "type": "string", "maxLength": 48, "description": "Currently equipped SVGA frame ID" },
+        "svipLevel": { "type": "number", "description": "SVIP membership tier level from 0 to 10" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -51,6 +54,8 @@
         "roles": { "type": "array", "description": "All assigned position roles" },
         "assignedCountry": { "type": "string", "maxLength": 8 },
         "hideTags": { "type": "boolean", "description": "CEO stealth option to hide all role tags visually without reducing powers" },
+        "avatarFrame": { "type": "string", "maxLength": 48, "description": "Equipped SVGA avatar frame ID" },
+        "svipLevel": { "type": "number", "description": "Public SVIP badge level from 0 to 10" },
         "followersCount": { "type": "number" },
         "followingCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -167,6 +172,7 @@
         "occupantUid": { "type": "string", "maxLength": 128 },
         "occupantName": { "type": "string", "maxLength": 60 },
         "occupantAvatar": { "type": "string", "maxLength": 350000 },
+        "occupantFrame": { "type": "string", "maxLength": 48 },
         "isLocked": { "type": "boolean" },
         "isMuted": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -224,7 +230,7 @@
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
         "fimoId": { "type": "string", "maxLength": 32 },
-        "type": { "type": "string", "enum": ["recharge", "withdraw", "convert", "gift", "gift_receive", "admin", "checkin", "resell", "resell_receive"] },
+        "type": { "type": "string", "enum": ["recharge", "withdraw", "convert", "gift", "gift_receive", "admin", "checkin", "resell", "resell_receive", "shop", "svip"] },
         "amountDiamonds": { "type": "number" },
         "amountCoins": { "type": "number" },
         "amountBdt": { "type": "number" },
@@ -313,6 +319,27 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["bannerId", "imageUrl", "isActive", "order", "createdByUid", "createdAt"]
+    },
+    "UserRelationship": {
+      "title": "UserRelationship",
+      "description": "CP, Brother, or Sister social relationship bond between two users",
+      "type": "object",
+      "properties": {
+        "relId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["cp", "brother", "sister"] },
+        "status": { "type": "string", "enum": ["pending", "active"] },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterFimoId": { "type": "string", "maxLength": 32 },
+        "requesterName": { "type": "string", "maxLength": 60 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetFimoId": { "type": "string", "maxLength": 32 },
+        "targetName": { "type": "string", "maxLength": 60 },
+        "participantUids": { "type": "array" },
+        "note": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["relId", "type", "status", "requesterUid", "targetUid", "participantUids", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -383,6 +410,10 @@
     "/follows/{followId}": {
       "schema": { "$ref": "#/entities/FollowEdge" },
       "description": "Follow relationships"
+    },
+    "/relationships/{relId}": {
+      "schema": { "$ref": "#/entities/UserRelationship" },
+      "description": "CP, Brother, and Sister social relationships"
     },
     "/users/{userId}/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/UserNotification" },

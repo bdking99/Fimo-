@@ -7,6 +7,7 @@ import {
   Diamond,
   PlusCircle,
   Send,
+  ShoppingBag,
   Store,
   X,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ export function WalletSection() {
     convertCoinsToDiamonds,
     resellerSendDiamonds,
     visitUserProfile,
+    navigateTo,
     showToast,
   } = useFimo();
 
@@ -258,6 +260,32 @@ export function WalletSection() {
             </div>
           </div>
         </div>
+
+        {/* SVGA Frame Shop Quick Link */}
+        <button
+          type="button"
+          onClick={() => navigateTo('shop')}
+          className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-3 transition ${
+            isLight
+              ? 'bg-white border-slate-200 hover:border-blue-400'
+              : 'bg-[#0a234c] border-[#1c4b85] hover:border-[#38a5ff]'
+          }`}
+        >
+          <div className="flex items-center gap-3 text-left min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-[#1685f8]/20 text-[#38a5ff] flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <b className="text-sm font-extrabold block truncate">SVGA Avatar Frame Shop</b>
+              <small className="text-xs opacity-75 block truncate">
+                Use your Diamonds to unlock animated SVGA frames
+              </small>
+            </div>
+          </div>
+          <span className="px-3 py-1.5 rounded-xl bg-[#1685f8] text-white text-xs font-extrabold shrink-0">
+            Open Shop
+          </span>
+        </button>
 
         {/* Withdraw / Convert T Coins */}
         <div
@@ -619,12 +647,12 @@ export function WalletSection() {
                     {tx.amountDiamonds > 0 && (
                       <div
                         className={
-                          tx.type === 'gift' || tx.type === 'resell'
+                          tx.type === 'gift' || tx.type === 'resell' || tx.type === 'shop' || tx.type === 'svip'
                             ? 'text-pink-400'
                             : 'text-[#38a5ff]'
                         }
                       >
-                        {tx.type === 'gift' || tx.type === 'resell' ? '-' : '+'}
+                        {tx.type === 'gift' || tx.type === 'resell' || tx.type === 'shop' || tx.type === 'svip' ? '-' : '+'}
                         {tx.amountDiamonds.toLocaleString()} 💎
                       </div>
                     )}

@@ -29,6 +29,8 @@ import {
   PARTY_GIFTS,
   SEED_NOTIFICATIONS,
 } from '../data/fimoData';
+import {getSvgaFrameById} from '../data/svgaFrames';
+import {getSvipTier, getSvipUpgradeCost, normalizeSvipLevel} from '../data/svipTiers';
 import {auth, db, googleProvider, handleFirestoreError, OperationType} from '../firebase';
 import type {
   AdminUserRecord,
@@ -46,10 +48,12 @@ import type {
   PartyRoom,
   PartySeat,
   PublicProfile,
+  RelationshipType,
   SocialPost,
   StoryItem,
   ToastMessage,
   UserPrivate,
+  UserRelationship,
   UserRole,
   UserStatus,
   WalletTransaction,
@@ -111,10 +115,21 @@ interface FimoContextValue {
   addCommentToPost: (postId: string, text: string) => Promise<void>;
   createStory: (input: {text: string; mediaType: 'none' | 'photo'; mediaUrl?: string}) => Promise<void>;
 
-  // Follows
+  // Follows & Relationships (CP, Brother, Sister)
   followingUids: string[];
   followerUids: string[];
   toggleFollow: (targetUid: string) => Promise<void>;
+  relationships: UserRelationship[];
+  incomingRelationshipRequests: UserRelationship[];
+  outgoingRelationshipRequests: UserRelationship[];
+  sendRelationshipRequest: (input: {
+    targetUid?: string;
+    targetFimoId?: string;
+    type: RelationshipType;
+    note?: string;
+  }) => Promise<boolean>;
+  acceptRelationshipRequest: (relId: string) => Promise<boolean>;
+  removeRelationship: (relId: string) => Promise<boolean>;
 
   // Party Rooms
   partyRooms: PartyRoom[];
@@ -136,6 +151,7 @@ interface FimoContextValue {
   minimizePartyRoom: () => void;
   takePartySeat: (seatIndex: number) => Promise<void>;
   leaveMyPartySeat: () => Promise<void>;
+  vacatePartySeat: (seatIndex: number) => Promise<void>;
   toggleSeatLock: (seatIndex: number) => Promise<void>;
   toggleMyMicMute: () => Promise<void>;
   sendPartyMessage: (text: string, msgType?: PartyMessage['msgType']) => Promise<void>;
@@ -183,6 +199,9 @@ interface FimoContextValue {
   }) => Promise<boolean>;
   dailyCheckInRewardCoins: number;
   claimDailyCheckIn: () => Promise<boolean>;
+  buySvgaFrame: (frameId: string) => Promise<boolean>;
+  equipSvgaFrame: (frameId: string) => Promise<void>;
+  upgradeSvipTier: (targetLevel: number) => Promise<boolean>;
 
   // Notifications & Toasts
   notifications: AppNotification[];
@@ -271,9 +290,15 @@ const STORAGE_KEYS = {
   chatMessages: 'fimo_pwa_chat_messages',
   walletTxs: 'fimo_pwa_wallet_txs',
   following: 'fimo_pwa_following',
+  relationships: 'fimo_pwa_relationships',
   notifications: 'fimo_pwa_notifications',
   homeBanners: 'fimo_pwa_home_banners',
 };
+
+function makePairRelId(uidA: string, uidB: string): string {
+  const [a, b] = [uidA, uidB].sort();
+  return `${a}_${b}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+}
 
 function makeSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 9);
@@ -323,6 +348,9 @@ const DEFAULT_PRIVATE: UserPrivate = {
   kycVerified: false,
   language: 'en',
   theme: 'dark',
+  ownedFrames: [],
+  avatarFrame: '',
+  svipLevel: 0,
 };
 
 const DEFAULT_PROFILE: PublicProfile = {
@@ -330,6 +358,8 @@ const DEFAULT_PROFILE: PublicProfile = {
   fimoId: '10001',
   displayName: 'Fimo User',
   bio: 'My Fimo Profile 💙',
+  avatarFrame: '',
+  svipLevel: 0,
   countryCode: DEFAULT_COUNTRY,
   showLocation: true,
   isSearchable: true,
@@ -415,6 +445,11 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     loadJson<string[]>(STORAGE_KEYS.following, []).filter((id) => !id.startsWith('seed_')),
   );
   const [followerUids, setFollowerUids] = useState<string[]>([]);
+  const [myRelationshipsRemote, setMyRelationshipsRemote] = useState<UserRelationship[]>([]);
+  const [activeRelationshipsRemote, setActiveRelationshipsRemote] = useState<UserRelationship[]>([]);
+  const [demoRelationships, setDemoRelationships] = useState<UserRelationship[]>(() =>
+    loadJson<UserRelationship[]>(STORAGE_KEYS.relationships, []),
+  );
   const [notifications, setNotifications] = useState<AppNotification[]>(() =>
     loadJson(STORAGE_KEYS.notifications, SEED_NOTIFICATIONS),
   );
@@ -517,6 +552,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
       saveJson(STORAGE_KEYS.chatMessages, chatMessagesMap);
       saveJson(STORAGE_KEYS.walletTxs, walletTransactions);
       saveJson(STORAGE_KEYS.following, followingUids);
+      saveJson(STORAGE_KEYS.relationships, demoRelationships);
       saveJson(STORAGE_KEYS.homeBanners, homeBanners);
     }
     saveJson(STORAGE_KEYS.notifications, notifications);
@@ -531,6 +567,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     chatMessagesMap,
     walletTransactions,
     followingUids,
+    demoRelationships,
     homeBanners,
     notifications,
   ]);
@@ -542,6 +579,8 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
           prev !== page &&
           prev !== 'settings' &&
           prev !== 'wallet' &&
+          prev !== 'shop' &&
+          prev !== 'svip' &&
           prev !== 'kyc' &&
           prev !== 'admin'
         ) {
@@ -711,6 +750,11 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
               isReseller: Boolean(d.isReseller),
               hideTags: Boolean(d.hideTags),
               roles: Array.isArray(d.roles) ? (d.roles as UserRole[]) : undefined,
+              ownedFrames: Array.isArray(d.ownedFrames)
+                ? d.ownedFrames.filter((x): x is string => typeof x === 'string')
+                : [],
+              avatarFrame: typeof d.avatarFrame === 'string' ? d.avatarFrame : '',
+              svipLevel: normalizeSvipLevel(d.svipLevel),
               lastDailyCheckInAtMs: rawCheckIn?.toMillis
                 ? rawCheckIn.toMillis()
                 : rawCheckIn === null
@@ -734,6 +778,8 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
               ...d,
               uid,
               fimoId: d.fimoId || prev.fimoId,
+              avatarFrame: typeof d.avatarFrame === 'string' ? d.avatarFrame : '',
+              svipLevel: normalizeSvipLevel(d.svipLevel),
               hideTags: Boolean(d.hideTags),
               roles: Array.isArray(d.roles) ? (d.roles as UserRole[]) : prev.roles,
             }));
@@ -952,6 +998,56 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
       ),
     );
 
+    const mapRelDoc = (d: {id: string; data: () => Record<string, unknown>}): UserRelationship => {
+      const data = d.data();
+      const rawType = String(data.type || 'cp');
+      const relType: RelationshipType =
+        rawType === 'brother' || rawType === 'sister' ? rawType : 'cp';
+      const createdAtObj = data.createdAt as {toMillis?: () => number} | undefined;
+      const updatedAtObj = data.updatedAt as {toMillis?: () => number} | undefined;
+      return {
+        relId: String(data.relId || d.id),
+        type: relType,
+        status: data.status === 'active' ? 'active' : 'pending',
+        requesterUid: String(data.requesterUid || ''),
+        requesterFimoId: data.requesterFimoId ? String(data.requesterFimoId) : undefined,
+        requesterName: data.requesterName ? String(data.requesterName) : undefined,
+        targetUid: String(data.targetUid || ''),
+        targetFimoId: data.targetFimoId ? String(data.targetFimoId) : undefined,
+        targetName: data.targetName ? String(data.targetName) : undefined,
+        participantUids: Array.isArray(data.participantUids)
+          ? data.participantUids.map((x) => String(x))
+          : [],
+        note: data.note ? String(data.note) : undefined,
+        createdAtMs: createdAtObj?.toMillis ? createdAtObj.toMillis() : Date.now(),
+        updatedAtMs: updatedAtObj?.toMillis ? updatedAtObj.toMillis() : Date.now(),
+      };
+    };
+
+    unsubs.push(
+      onSnapshot(
+        query(
+          collection(db, 'relationships'),
+          where('participantUids', 'array-contains', uid),
+          limit(100),
+        ),
+        (snap) => {
+          setMyRelationshipsRemote(snap.docs.map((d) => mapRelDoc(d)));
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'relationships'),
+      ),
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'relationships'), where('status', '==', 'active'), limit(250)),
+        (snap) => {
+          setActiveRelationshipsRemote(snap.docs.map((d) => mapRelDoc(d)));
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'relationships'),
+      ),
+    );
+
     // Global App Config listener
     unsubs.push(
       onSnapshot(
@@ -1047,7 +1143,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     // User's live Firestore notifications
     unsubs.push(
       onSnapshot(
-        query(collection(db, `users/${uid}/notifications`), limit(40)),
+        query(collection(db, `users/${uid}/notifications`), where('uid', '==', uid), limit(40)),
         (snap) => {
           if (!snap.empty) {
             const remoteNotifs: AppNotification[] = snap.docs.map((d) => {
@@ -1118,6 +1214,11 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
                 assignedCountry: data.assignedCountry || undefined,
                 hideTags: Boolean(data.hideTags),
                 countryCode: data.countryCode || undefined,
+                ownedFrames: Array.isArray(data.ownedFrames)
+                  ? data.ownedFrames.filter((x): x is string => typeof x === 'string')
+                  : [],
+                avatarFrame: typeof data.avatarFrame === 'string' ? data.avatarFrame : '',
+                svipLevel: normalizeSvipLevel(data.svipLevel),
                 createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : undefined,
                 updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : undefined,
               };
@@ -1233,39 +1334,51 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
       ),
     );
 
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'admins'), limit(50)),
-        (snap) => {
-          setAdminAdmins(
-            snap.docs.map((d) => {
-              const data = d.data();
-              const parsedRoles = Array.isArray(data.roles)
-                ? data.roles.filter(
-                    (r): r is StaffAdminDocRole =>
-                      r === 'official' || r === 'super_admin' || r === 'admin',
-                  )
-                : undefined;
-              const parsedRole: StaffAdminDocRole =
-                data.role === 'official' || data.role === 'super_admin' || data.role === 'admin'
-                  ? data.role
-                  : 'admin';
-              return {
-                uid: String(data.uid || d.id),
-                email: String(data.email || ''),
-                displayName: String(data.displayName || 'Staff'),
-                role: parsedRole,
-                roles: parsedRoles,
-                assignedCountry: data.assignedCountry ? String(data.assignedCountry) : undefined,
-                addedByUid: String(data.addedByUid || ''),
-                createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
-              };
-            }),
+    if (isGlobalPower || staffCountry) {
+      const adminsQuery = isGlobalPower
+        ? query(collection(db, 'admins'), limit(50))
+        : query(
+            collection(db, 'admins'),
+            where('assignedCountry', '==', staffCountry),
+            limit(50),
           );
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'admins'),
-      ),
-    );
+
+      unsubs.push(
+        onSnapshot(
+          adminsQuery,
+          (snap) => {
+            setAdminAdmins(
+              snap.docs.map((d) => {
+                const data = d.data();
+                const parsedRoles = Array.isArray(data.roles)
+                  ? data.roles.filter(
+                      (r): r is StaffAdminDocRole =>
+                        r === 'official' || r === 'super_admin' || r === 'admin',
+                    )
+                  : undefined;
+                const parsedRole: StaffAdminDocRole =
+                  data.role === 'official' || data.role === 'super_admin' || data.role === 'admin'
+                    ? data.role
+                    : 'admin';
+                return {
+                  uid: String(data.uid || d.id),
+                  email: String(data.email || ''),
+                  displayName: String(data.displayName || 'Staff'),
+                  role: parsedRole,
+                  roles: parsedRoles,
+                  assignedCountry: data.assignedCountry ? String(data.assignedCountry) : undefined,
+                  addedByUid: String(data.addedByUid || ''),
+                  createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
+                };
+              }),
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'admins'),
+        ),
+      );
+    } else {
+      setAdminAdmins([]);
+    }
 
     return () => {
       unsubs.forEach((fn) => fn());
@@ -1315,20 +1428,75 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
     unsubs.push(
       onSnapshot(
-        collection(db, `partyRooms/${roomId}/seats`),
+        query(collection(db, `partyRooms/${roomId}/seats`), where('seatIndex', '>=', 0)),
         (snap) => {
-          const remoteSeats = new Map<number, PartySeat>();
-          snap.docs.forEach((d) => {
+          type RawSeat = PartySeat & {updatedAtMs: number};
+          const rawSeats: RawSeat[] = snap.docs.map((d) => {
             const data = d.data();
-            remoteSeats.set(Number(data.seatIndex), {
+            const ts = data.updatedAt as {toMillis?: () => number} | undefined;
+            return {
               seatIndex: Number(data.seatIndex),
               occupantUid: data.occupantUid || undefined,
               occupantName: data.occupantName || undefined,
               occupantAvatar: data.occupantAvatar || undefined,
+              occupantFrame: data.occupantFrame || undefined,
               isLocked: Boolean(data.isLocked),
               isMuted: Boolean(data.isMuted),
-            });
+              updatedAtMs: ts?.toMillis ? ts.toMillis() : 0,
+            };
           });
+
+          // Enforce at most 1 active mic seat per user (keep the most recently updated seat)
+          const bestSeatForUid = new Map<string, RawSeat>();
+          for (const seat of rawSeats) {
+            if (!seat.occupantUid) continue;
+            const prev = bestSeatForUid.get(seat.occupantUid);
+            if (
+              !prev ||
+              seat.updatedAtMs > prev.updatedAtMs ||
+              (seat.updatedAtMs === prev.updatedAtMs && seat.seatIndex < prev.seatIndex)
+            ) {
+              bestSeatForUid.set(seat.occupantUid, seat);
+            }
+          }
+
+          const duplicateSeatsToClear: RawSeat[] = [];
+          const remoteSeats = new Map<number, PartySeat>();
+          for (const seat of rawSeats) {
+            const isWinningSeat =
+              !seat.occupantUid ||
+              bestSeatForUid.get(seat.occupantUid)?.seatIndex === seat.seatIndex;
+            if (!isWinningSeat && seat.occupantUid) {
+              duplicateSeatsToClear.push(seat);
+            }
+            remoteSeats.set(seat.seatIndex, {
+              seatIndex: seat.seatIndex,
+              occupantUid: isWinningSeat ? seat.occupantUid : undefined,
+              occupantName: isWinningSeat ? seat.occupantName : undefined,
+              occupantAvatar: isWinningSeat ? seat.occupantAvatar : undefined,
+              occupantFrame: isWinningSeat ? seat.occupantFrame : undefined,
+              isLocked: seat.isLocked,
+              isMuted: isWinningSeat ? seat.isMuted : false,
+            });
+          }
+
+          // Self-heal any pre-existing duplicate seat documents in Firestore that we are permitted to clear
+          if (firebaseUser && duplicateSeatsToClear.length > 0) {
+            const isRoomOwner = activeRoom.ownerUid === firebaseUser.uid;
+            for (const dup of duplicateSeatsToClear) {
+              if (dup.occupantUid === firebaseUser.uid || isRoomOwner) {
+                void setDoc(doc(db, `partyRooms/${roomId}/seats`, `seat_${dup.seatIndex}`), {
+                  seatIndex: dup.seatIndex,
+                  isLocked: dup.isLocked,
+                  isMuted: false,
+                  updatedAt: serverTimestamp(),
+                }).catch(() => {
+                  // Ignore cleanup contention
+                });
+              }
+            }
+          }
+
           const full: PartySeat[] = Array.from({length: activeRoom.seatCount}, (_, i) => {
             return (
               remoteSeats.get(i) || {
@@ -1346,7 +1514,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
     unsubs.push(
       onSnapshot(
-        collection(db, `partyRooms/${roomId}/members`),
+        query(collection(db, `partyRooms/${roomId}/members`), where('uid', '>', '')),
         (snap) => {
           setActiveRoomMembers(
             snap.docs.map((d) => {
@@ -1368,7 +1536,11 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, `partyRooms/${roomId}/messages`), limit(60)),
+        query(
+          collection(db, `partyRooms/${roomId}/messages`),
+          where('senderUid', '>', ''),
+          limit(60),
+        ),
         (snap) => {
           const list: PartyMessage[] = snap.docs.map((d) => {
             const data = d.data();
@@ -1500,6 +1672,8 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
           bio: target.fallbackProfile.bio || 'Fimo Community Member 💙',
           avatarUrl: target.fallbackProfile.avatarUrl || '',
           coverUrl: target.fallbackProfile.coverUrl || '',
+          avatarFrame: target.fallbackProfile.avatarFrame || '',
+          svipLevel: normalizeSvipLevel(target.fallbackProfile.svipLevel),
           countryCode: target.fallbackProfile.countryCode || 'BD',
           showLocation: target.fallbackProfile.showLocation ?? true,
           isSearchable: true,
@@ -1621,15 +1795,26 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
   const updateProfile = useCallback(
     async (patch: Partial<PublicProfile>) => {
+      const normalizedCountry = (patch.countryCode ?? myProfile.countryCode ?? 'BD')
+        .trim()
+        .toUpperCase()
+        .slice(0, 8) || 'BD';
       const next: PublicProfile = {
         ...myProfile,
         ...patch,
         displayName: (patch.displayName ?? myProfile.displayName).trim().slice(0, 60) || 'Fimo User',
-        bio: (patch.bio ?? myProfile.bio).slice(0, 240),
+        bio: (patch.bio ?? myProfile.bio ?? '').slice(0, 240),
         avatarUrl: (patch.avatarUrl ?? myProfile.avatarUrl ?? '').slice(0, 350000),
         coverUrl: (patch.coverUrl ?? myProfile.coverUrl ?? '').slice(0, 350000),
+        countryCode: normalizedCountry,
+        showLocation: patch.showLocation ?? myProfile.showLocation ?? true,
+        isSearchable: patch.isSearchable ?? myProfile.isSearchable ?? true,
+        status: patch.status ?? myProfile.status ?? 'Online',
       };
       setMyProfile(next);
+      if (normalizedCountry !== userPrivate.countryCode) {
+        setUserPrivate((prev) => ({...prev, countryCode: normalizedCountry}));
+      }
 
       if (isFirebaseConnected && firebaseUser) {
         const pubRef = doc(db, 'publicProfiles', firebaseUser.uid);
@@ -1647,7 +1832,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
             status: next.status,
             updatedAt: serverTimestamp(),
           });
-          if (next.countryCode && next.countryCode !== userPrivate.countryCode) {
+          if (next.countryCode !== userPrivate.countryCode) {
             batch.update(userRef, {
               countryCode: next.countryCode,
               updatedAt: serverTimestamp(),
@@ -1656,6 +1841,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `publicProfiles/${firebaseUser.uid}`);
+          return;
         }
       }
       showToast('প্রোফাইল আপডেট সংরক্ষিত হয়েছে।', 'success');
@@ -1973,8 +2159,254 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     [myProfile.uid, followingUids, isFirebaseConnected, firebaseUser],
   );
 
+  const relationships = useMemo(() => {
+    if (!isFirebaseConnected) return demoRelationships;
+    const map = new Map<string, UserRelationship>();
+    activeRelationshipsRemote.forEach((r) => map.set(r.relId, r));
+    myRelationshipsRemote.forEach((r) => map.set(r.relId, r));
+    return Array.from(map.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  }, [isFirebaseConnected, demoRelationships, activeRelationshipsRemote, myRelationshipsRemote]);
+
+  const incomingRelationshipRequests = useMemo(
+    () =>
+      relationships.filter(
+        (r) => r.status === 'pending' && r.targetUid === myProfile.uid,
+      ),
+    [relationships, myProfile.uid],
+  );
+
+  const outgoingRelationshipRequests = useMemo(
+    () =>
+      relationships.filter(
+        (r) => r.status === 'pending' && r.requesterUid === myProfile.uid,
+      ),
+    [relationships, myProfile.uid],
+  );
+
+  const sendRelationshipRequest = useCallback(
+    async (input: {
+      targetUid?: string;
+      targetFimoId?: string;
+      type: RelationshipType;
+      note?: string;
+    }): Promise<boolean> => {
+      const cleanUid = input.targetUid?.trim();
+      const cleanFimoId = input.targetFimoId?.trim();
+      let target: PublicProfile | undefined = publicProfiles.find(
+        (p) =>
+          (cleanUid && p.uid === cleanUid) ||
+          (cleanFimoId && p.fimoId.toLowerCase() === cleanFimoId.toLowerCase()),
+      );
+
+      if (!target && isFirebaseConnected && cleanFimoId) {
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'publicProfiles'),
+              where('isSearchable', '==', true),
+              where('fimoId', '==', cleanFimoId),
+              limit(1),
+            ),
+          );
+          if (!snap.empty) {
+            target = snap.docs[0].data() as PublicProfile;
+          }
+        } catch {
+          // Ignore and check below
+        }
+      }
+
+      if (!target) {
+        showToast('সঠিক Fimo ID বা ইউজার খুঁজে পাওয়া যায়নি।', 'error');
+        return false;
+      }
+
+      if (target.uid === myProfile.uid) {
+        showToast('নিজের আইডিতে Relationship পাঠানো যাবে না।', 'error');
+        return false;
+      }
+
+      const relId = makePairRelId(myProfile.uid, target.uid);
+      const existingPair = relationships.find(
+        (r) =>
+          r.relId === relId ||
+          (r.participantUids.includes(myProfile.uid) && r.participantUids.includes(target!.uid)),
+      );
+
+      if (existingPair) {
+        showToast(
+          existingPair.status === 'active'
+            ? `${target.displayName}-এর সাথে আপনার ইতিমধ্যেই ${existingPair.type.toUpperCase()} সম্পর্ক আছে।`
+            : `${target.displayName}-এর সাথে একটি রিকোয়েস্ট ইতিমধ্যেই অপেক্ষমাণ আছে।`,
+          'info',
+        );
+        return false;
+      }
+
+      if (input.type === 'cp') {
+        const myCp = relationships.find(
+          (r) =>
+            r.status === 'active' &&
+            r.type === 'cp' &&
+            r.participantUids.includes(myProfile.uid),
+        );
+        if (myCp) {
+          showToast('আপনার ইতিমধ্যেই একটি Active CP আছে! নতুন CP করতে আগেরটি Remove করুন।', 'error');
+          return false;
+        }
+        const targetCp = relationships.find(
+          (r) =>
+            r.status === 'active' &&
+            r.type === 'cp' &&
+            r.participantUids.includes(target!.uid),
+        );
+        if (targetCp) {
+          showToast(`${target.displayName}-এর ইতিমধ্যেই একটি Active CP আছে।`, 'error');
+          return false;
+        }
+      }
+
+      const cleanNote = (input.note?.trim() || '').slice(0, 80);
+
+      if (isFirebaseConnected && firebaseUser && !target.uid.startsWith('seed_')) {
+        try {
+          await setDoc(doc(db, 'relationships', relId), {
+            relId,
+            type: input.type,
+            status: 'pending',
+            requesterUid: firebaseUser.uid,
+            requesterFimoId: myProfile.fimoId.slice(0, 32),
+            requesterName: myProfile.displayName.slice(0, 60),
+            targetUid: target.uid,
+            targetFimoId: target.fimoId.slice(0, 32),
+            targetName: target.displayName.slice(0, 60),
+            participantUids: [firebaseUser.uid, target.uid],
+            ...(cleanNote ? {note: cleanNote} : {}),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `relationships/${relId}`);
+          showToast('Relationship রিকোয়েস্ট পাঠানো যায়নি। আবার চেষ্টা করুন।', 'error');
+          return false;
+        }
+      } else {
+        const now = Date.now();
+        setDemoRelationships((prev) => [
+          {
+            relId,
+            type: input.type,
+            status: 'pending',
+            requesterUid: myProfile.uid,
+            requesterFimoId: myProfile.fimoId,
+            requesterName: myProfile.displayName,
+            targetUid: target!.uid,
+            targetFimoId: target!.fimoId,
+            targetName: target!.displayName,
+            participantUids: [myProfile.uid, target!.uid],
+            note: cleanNote || undefined,
+            createdAtMs: now,
+            updatedAtMs: now,
+          },
+          ...prev,
+        ]);
+      }
+
+      const label =
+        input.type === 'cp' ? 'CP' : input.type === 'brother' ? 'Brother' : 'Sister';
+      showToast(`${target.displayName}-কে ${label} রিকোয়েস্ট পাঠানো হয়েছে!`, 'success');
+      return true;
+    },
+    [
+      publicProfiles,
+      isFirebaseConnected,
+      firebaseUser,
+      myProfile.uid,
+      myProfile.fimoId,
+      myProfile.displayName,
+      relationships,
+      showToast,
+    ],
+  );
+
+  const acceptRelationshipRequest = useCallback(
+    async (relId: string): Promise<boolean> => {
+      const rel = relationships.find((r) => r.relId === relId);
+      if (!rel || rel.status !== 'pending' || rel.targetUid !== myProfile.uid) return false;
+
+      if (rel.type === 'cp') {
+        const myCp = relationships.find(
+          (r) =>
+            r.status === 'active' &&
+            r.type === 'cp' &&
+            r.participantUids.includes(myProfile.uid),
+        );
+        if (myCp) {
+          showToast('আপনার ইতিমধ্যেই একটি Active CP আছে! নতুন CP গ্রহণ করতে আগেরটি Remove করুন।', 'error');
+          return false;
+        }
+      }
+
+      if (isFirebaseConnected && firebaseUser) {
+        try {
+          await updateDoc(doc(db, 'relationships', relId), {
+            status: 'active',
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `relationships/${relId}`);
+          showToast('Relationship গ্রহণ করা যায়নি। আবার চেষ্টা করুন।', 'error');
+          return false;
+        }
+      } else {
+        setDemoRelationships((prev) =>
+          prev.map((r) =>
+            r.relId === relId ? {...r, status: 'active', updatedAtMs: Date.now()} : r,
+          ),
+        );
+      }
+
+      const label = rel.type === 'cp' ? 'CP' : rel.type === 'brother' ? 'Brother' : 'Sister';
+      showToast(`${rel.requesterName || 'User'}-এর সাথে ${label} বন্ড যুক্ত হয়েছে!`, 'success');
+      return true;
+    },
+    [relationships, myProfile.uid, isFirebaseConnected, firebaseUser, showToast],
+  );
+
+  const removeRelationship = useCallback(
+    async (relId: string): Promise<boolean> => {
+      const rel = relationships.find((r) => r.relId === relId);
+      if (!rel) return false;
+
+      if (isFirebaseConnected && firebaseUser) {
+        try {
+          await deleteDoc(doc(db, 'relationships', relId));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `relationships/${relId}`);
+          showToast('Relationship পরিবর্তন করা যায়নি।', 'error');
+          return false;
+        }
+      } else {
+        setDemoRelationships((prev) => prev.filter((r) => r.relId !== relId));
+      }
+
+      showToast(
+        rel.status === 'pending' ? 'রিকোয়েস্ট বাতিল করা হয়েছে।' : 'Relationship সরানো হয়েছে।',
+        'info',
+      );
+      return true;
+    },
+    [relationships, isFirebaseConnected, firebaseUser, showToast],
+  );
+
   const joinPartyRoom = useCallback(
     async (room: PartyRoom) => {
+      if (activeRoom?.roomId === room.roomId) {
+        setMinimizedRoomId(null);
+        setCurrentPage('partyRoom');
+        return;
+      }
+
       setActiveRoom(room);
       setMinimizedRoomId(null);
       setCurrentPage('partyRoom');
@@ -2012,22 +2444,28 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
       if (isFirebaseConnected && firebaseUser && !room.roomId.startsWith('room_')) {
         try {
-          await setDoc(doc(db, `partyRooms/${room.roomId}/members`, firebaseUser.uid), {
+          const memberRef = doc(db, `partyRooms/${room.roomId}/members`, firebaseUser.uid);
+          const existingMemberSnap = await getDoc(memberRef);
+          await setDoc(memberRef, {
             uid: firebaseUser.uid,
             fimoId: myProfile.fimoId,
             displayName: myProfile.displayName.slice(0, 60),
             avatarUrl: (myProfile.avatarUrl || '').slice(0, 350000),
             role: room.ownerUid === firebaseUser.uid ? 'Owner' : 'Member',
             isMuted: false,
-            joinedAt: serverTimestamp(),
+            joinedAt: existingMemberSnap.exists()
+              ? existingMemberSnap.data()?.joinedAt || serverTimestamp()
+              : serverTimestamp(),
           });
-          await setDoc(doc(db, `partyRooms/${room.roomId}/messages`, makeSafeId('msg')), {
-            senderUid: firebaseUser.uid,
-            senderName: myProfile.displayName.slice(0, 60),
-            text: `${myProfile.displayName} joined the room`,
-            msgType: 'system',
-            createdAt: serverTimestamp(),
-          });
+          if (!existingMemberSnap.exists() && room.ownerUid !== firebaseUser.uid) {
+            await setDoc(doc(db, `partyRooms/${room.roomId}/messages`, makeSafeId('msg')), {
+              senderUid: firebaseUser.uid,
+              senderName: myProfile.displayName.slice(0, 60),
+              text: `${myProfile.displayName} joined the room`,
+              msgType: 'system',
+              createdAt: serverTimestamp(),
+            });
+          }
         } catch (err) {
           handleFirestoreError(
             err,
@@ -2037,7 +2475,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
         }
       }
     },
-    [myProfile, isFirebaseConnected, firebaseUser],
+    [activeRoom?.roomId, myProfile, isFirebaseConnected, firebaseUser],
   );
 
   const createPartyRoom = useCallback(
@@ -2098,6 +2536,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
             occupantUid: firebaseUser.uid,
             occupantName: myProfile.displayName.slice(0, 60),
             occupantAvatar: (myProfile.avatarUrl || '').slice(0, 350000),
+            occupantFrame: (myProfile.avatarFrame || '').slice(0, 48),
             isLocked: false,
             isMuted: false,
             updatedAt: serverTimestamp(),
@@ -2117,17 +2556,30 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
   const leavePartyRoom = useCallback(async () => {
     const room = activeRoom;
+    const mySeats = activeRoomSeats.filter((s) => s.occupantUid === myProfile.uid);
     setActiveRoom(null);
     setMinimizedRoomId(null);
     setCurrentPage('home');
     if (room && isFirebaseConnected && firebaseUser && !room.roomId.startsWith('room_')) {
       try {
+        if (mySeats.length > 0) {
+          await Promise.all(
+            mySeats.map((s) =>
+              setDoc(doc(db, `partyRooms/${room.roomId}/seats`, `seat_${s.seatIndex}`), {
+                seatIndex: s.seatIndex,
+                isLocked: s.isLocked,
+                isMuted: false,
+                updatedAt: serverTimestamp(),
+              }),
+            ),
+          );
+        }
         await deleteDoc(doc(db, `partyRooms/${room.roomId}/members`, firebaseUser.uid));
       } catch {
         // Ignore cleanup failure on leave
       }
     }
-  }, [activeRoom, isFirebaseConnected, firebaseUser]);
+  }, [activeRoom, activeRoomSeats, myProfile.uid, isFirebaseConnected, firebaseUser]);
 
   const minimizePartyRoom = useCallback(() => {
     if (activeRoom) {
@@ -2149,10 +2601,21 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
         return;
       }
 
+      const previousSeats = activeRoomSeats.filter(
+        (s) => s.occupantUid === myProfile.uid && s.seatIndex !== seatIndex,
+      );
+
       setActiveRoomSeats((prev) =>
         prev.map((s) => {
           if (s.occupantUid === myProfile.uid && s.seatIndex !== seatIndex) {
-            return {...s, occupantUid: undefined, occupantName: undefined, occupantAvatar: undefined};
+            return {
+              ...s,
+              occupantUid: undefined,
+              occupantName: undefined,
+              occupantAvatar: undefined,
+              occupantFrame: undefined,
+              isMuted: false,
+            };
           }
           if (s.seatIndex === seatIndex) {
             return {
@@ -2160,6 +2623,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
               occupantUid: myProfile.uid,
               occupantName: myProfile.displayName,
               occupantAvatar: myProfile.avatarUrl,
+              occupantFrame: myProfile.avatarFrame || '',
               isMuted: false,
             };
           }
@@ -2169,15 +2633,29 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
       if (isFirebaseConnected && firebaseUser && !activeRoom.roomId.startsWith('room_')) {
         try {
-          await setDoc(doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${seatIndex}`), {
-            seatIndex,
-            occupantUid: firebaseUser.uid,
-            occupantName: myProfile.displayName.slice(0, 60),
-            occupantAvatar: (myProfile.avatarUrl || '').slice(0, 350000),
-            isLocked: false,
-            isMuted: false,
-            updatedAt: serverTimestamp(),
-          });
+          await Promise.all([
+            ...previousSeats.map((prevSeat) =>
+              setDoc(
+                doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${prevSeat.seatIndex}`),
+                {
+                  seatIndex: prevSeat.seatIndex,
+                  isLocked: Boolean(prevSeat.isLocked),
+                  isMuted: false,
+                  updatedAt: serverTimestamp(),
+                },
+              ),
+            ),
+            setDoc(doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${seatIndex}`), {
+              seatIndex,
+              occupantUid: firebaseUser.uid,
+              occupantName: myProfile.displayName.slice(0, 60),
+              occupantAvatar: (myProfile.avatarUrl || '').slice(0, 350000),
+              occupantFrame: (myProfile.avatarFrame || '').slice(0, 48),
+              isLocked: false,
+              isMuted: false,
+              updatedAt: serverTimestamp(),
+            }),
+          ]);
         } catch (err) {
           handleFirestoreError(
             err,
@@ -2192,34 +2670,89 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
 
   const leaveMyPartySeat = useCallback(async () => {
     if (!activeRoom) return;
-    const mySeat = activeRoomSeats.find((s) => s.occupantUid === myProfile.uid);
-    if (!mySeat) return;
+    const mySeats = activeRoomSeats.filter((s) => s.occupantUid === myProfile.uid);
+    if (mySeats.length === 0) return;
 
     setActiveRoomSeats((prev) =>
       prev.map((s) =>
-        s.seatIndex === mySeat.seatIndex
-          ? {...s, occupantUid: undefined, occupantName: undefined, occupantAvatar: undefined}
+        s.occupantUid === myProfile.uid
+          ? {
+              ...s,
+              occupantUid: undefined,
+              occupantName: undefined,
+              occupantAvatar: undefined,
+              occupantFrame: undefined,
+              isMuted: false,
+            }
           : s,
       ),
     );
 
     if (isFirebaseConnected && firebaseUser && !activeRoom.roomId.startsWith('room_')) {
       try {
-        await setDoc(doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${mySeat.seatIndex}`), {
-          seatIndex: mySeat.seatIndex,
-          isLocked: mySeat.isLocked,
-          isMuted: false,
-          updatedAt: serverTimestamp(),
-        });
+        await Promise.all(
+          mySeats.map((mySeat) =>
+            setDoc(doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${mySeat.seatIndex}`), {
+              seatIndex: mySeat.seatIndex,
+              isLocked: mySeat.isLocked,
+              isMuted: false,
+              updatedAt: serverTimestamp(),
+            }),
+          ),
+        );
       } catch (err) {
         handleFirestoreError(
           err,
           OperationType.UPDATE,
-          `partyRooms/${activeRoom.roomId}/seats/seat_${mySeat.seatIndex}`,
+          `partyRooms/${activeRoom.roomId}/seats/seat_${mySeats[0].seatIndex}`,
         );
       }
     }
   }, [activeRoom, activeRoomSeats, myProfile.uid, isFirebaseConnected, firebaseUser]);
+
+  const vacatePartySeat = useCallback(
+    async (seatIndex: number) => {
+      if (!activeRoom) return;
+      const target = activeRoomSeats.find((s) => s.seatIndex === seatIndex);
+      if (!target || !target.occupantUid) return;
+      const canVacate =
+        activeRoom.ownerUid === myProfile.uid || target.occupantUid === myProfile.uid;
+      if (!canVacate) return;
+
+      setActiveRoomSeats((prev) =>
+        prev.map((s) =>
+          s.seatIndex === seatIndex
+            ? {
+                ...s,
+                occupantUid: undefined,
+                occupantName: undefined,
+                occupantAvatar: undefined,
+                occupantFrame: undefined,
+                isMuted: false,
+              }
+            : s,
+        ),
+      );
+
+      if (isFirebaseConnected && firebaseUser && !activeRoom.roomId.startsWith('room_')) {
+        try {
+          await setDoc(doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${seatIndex}`), {
+            seatIndex,
+            isLocked: target.isLocked,
+            isMuted: false,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(
+            err,
+            OperationType.UPDATE,
+            `partyRooms/${activeRoom.roomId}/seats/seat_${seatIndex}`,
+          );
+        }
+      }
+    },
+    [activeRoom, activeRoomSeats, myProfile.uid, isFirebaseConnected, firebaseUser],
+  );
 
   const toggleSeatLock = useCallback(
     async (seatIndex: number) => {
@@ -2971,6 +3504,336 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     myProfile,
     showToast,
   ]);
+
+  const equipSvgaFrame = useCallback(
+    async (frameId: string) => {
+      const nextFrameId = frameId ? frameId.trim().slice(0, 48) : '';
+      const owned = Array.isArray(userPrivate.ownedFrames) ? userPrivate.ownedFrames : [];
+
+      if (nextFrameId) {
+        const frame = getSvgaFrameById(nextFrameId);
+        if (!frame) return;
+        if (!owned.includes(nextFrameId)) {
+          showToast('এই SVGA Frame ব্যবহার করতে প্রথমে এটি কিনুন।', 'error');
+          return;
+        }
+      }
+
+      const prevFrame = userPrivate.avatarFrame || myProfile.avatarFrame || '';
+      const mySeat = activeRoom
+        ? activeRoomSeats.find((s) => s.occupantUid === myProfile.uid)
+        : undefined;
+
+      setUserPrivate((prev) => ({...prev, avatarFrame: nextFrameId}));
+      setMyProfile((prev) => ({...prev, avatarFrame: nextFrameId}));
+      if (mySeat) {
+        setActiveRoomSeats((prev) =>
+          prev.map((s) =>
+            s.seatIndex === mySeat.seatIndex ? {...s, occupantFrame: nextFrameId} : s,
+          ),
+        );
+      }
+
+      if (isFirebaseConnected && firebaseUser) {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', firebaseUser.uid), {
+            avatarFrame: nextFrameId,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'publicProfiles', firebaseUser.uid), {
+            avatarFrame: nextFrameId,
+            updatedAt: serverTimestamp(),
+          });
+          if (mySeat && activeRoom && !activeRoom.roomId.startsWith('room_')) {
+            batch.update(
+              doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${mySeat.seatIndex}`),
+              {
+                occupantFrame: nextFrameId,
+                updatedAt: serverTimestamp(),
+              },
+            );
+          }
+          await batch.commit();
+        } catch (err) {
+          setUserPrivate((prev) => ({...prev, avatarFrame: prevFrame}));
+          setMyProfile((prev) => ({...prev, avatarFrame: prevFrame}));
+          if (mySeat) {
+            setActiveRoomSeats((prev) =>
+              prev.map((s) =>
+                s.seatIndex === mySeat.seatIndex ? {...s, occupantFrame: prevFrame} : s,
+              ),
+            );
+          }
+          handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+          showToast('SVGA Frame আপডেট করা যায়নি। আবার চেষ্টা করুন।', 'error');
+          return;
+        }
+      }
+
+      showToast(
+        nextFrameId ? 'SVGA Frame প্রোফাইলে সক্রিয় করা হয়েছে!' : 'SVGA Frame খুলে ফেলা হয়েছে।',
+        'success',
+      );
+    },
+    [
+      userPrivate.ownedFrames,
+      userPrivate.avatarFrame,
+      myProfile.avatarFrame,
+      myProfile.uid,
+      activeRoom,
+      activeRoomSeats,
+      isFirebaseConnected,
+      firebaseUser,
+      showToast,
+    ],
+  );
+
+  const buySvgaFrame = useCallback(
+    async (frameId: string): Promise<boolean> => {
+      const frame = getSvgaFrameById(frameId);
+      if (!frame) return false;
+
+      const currentOwned = Array.isArray(userPrivate.ownedFrames) ? userPrivate.ownedFrames : [];
+      if (currentOwned.includes(frame.id)) {
+        await equipSvgaFrame(frame.id);
+        return true;
+      }
+
+      if (userPrivate.diamonds < frame.priceDiamonds) {
+        showToast('পর্যাপ্ত Diamond নেই। অনুগ্রহ করে Wallet থেকে Recharge করুন।', 'error');
+        return false;
+      }
+
+      const prevDiamonds = userPrivate.diamonds;
+      const prevOwned = currentOwned;
+      const prevFrame = userPrivate.avatarFrame || myProfile.avatarFrame || '';
+      const nextDiamonds = prevDiamonds - frame.priceDiamonds;
+      const nextOwned = [...currentOwned, frame.id];
+      const txId = makeSafeId('shop');
+      const mySeat = activeRoom
+        ? activeRoomSeats.find((s) => s.occupantUid === myProfile.uid)
+        : undefined;
+
+      setUserPrivate((prev) => ({
+        ...prev,
+        diamonds: nextDiamonds,
+        ownedFrames: nextOwned,
+        avatarFrame: frame.id,
+      }));
+      setMyProfile((prev) => ({...prev, avatarFrame: frame.id}));
+      if (mySeat) {
+        setActiveRoomSeats((prev) =>
+          prev.map((s) =>
+            s.seatIndex === mySeat.seatIndex ? {...s, occupantFrame: frame.id} : s,
+          ),
+        );
+      }
+
+      if (isFirebaseConnected && firebaseUser) {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', firebaseUser.uid), {
+            diamonds: nextDiamonds,
+            ownedFrames: nextOwned,
+            avatarFrame: frame.id,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'publicProfiles', firebaseUser.uid), {
+            avatarFrame: frame.id,
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'walletTransactions', txId), {
+            uid: firebaseUser.uid,
+            fimoId: userPrivate.fimoId,
+            type: 'shop',
+            amountDiamonds: frame.priceDiamonds,
+            amountCoins: 0,
+            amountBdt: 0,
+            status: 'completed',
+            note: `Purchased SVGA Frame: ${frame.name}`.slice(0, 200),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          if (mySeat && activeRoom && !activeRoom.roomId.startsWith('room_')) {
+            batch.update(
+              doc(db, `partyRooms/${activeRoom.roomId}/seats`, `seat_${mySeat.seatIndex}`),
+              {
+                occupantFrame: frame.id,
+                updatedAt: serverTimestamp(),
+              },
+            );
+          }
+          await batch.commit();
+        } catch (err) {
+          setUserPrivate((prev) => ({
+            ...prev,
+            diamonds: prevDiamonds,
+            ownedFrames: prevOwned,
+            avatarFrame: prevFrame,
+          }));
+          setMyProfile((prev) => ({...prev, avatarFrame: prevFrame}));
+          if (mySeat) {
+            setActiveRoomSeats((prev) =>
+              prev.map((s) =>
+                s.seatIndex === mySeat.seatIndex ? {...s, occupantFrame: prevFrame} : s,
+              ),
+            );
+          }
+          handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}`);
+          showToast('SVGA Frame কেনা সম্ভব হয়নি। আবার চেষ্টা করুন।', 'error');
+          return false;
+        }
+      } else {
+        setWalletTransactions((prev) => [
+          {
+            id: txId,
+            uid: myProfile.uid,
+            fimoId: myProfile.fimoId,
+            type: 'shop',
+            amountDiamonds: frame.priceDiamonds,
+            amountCoins: 0,
+            amountBdt: 0,
+            status: 'completed',
+            note: `Purchased SVGA Frame: ${frame.name}`,
+            createdAtMs: Date.now(),
+          },
+          ...prev,
+        ]);
+      }
+
+      showToast(`${frame.name} SVGA Frame কেনা ও প্রোফাইলে সেট করা হয়েছে!`, 'success');
+      return true;
+    },
+    [
+      userPrivate.ownedFrames,
+      userPrivate.diamonds,
+      userPrivate.avatarFrame,
+      userPrivate.fimoId,
+      myProfile.avatarFrame,
+      myProfile.uid,
+      myProfile.fimoId,
+      activeRoom,
+      activeRoomSeats,
+      isFirebaseConnected,
+      firebaseUser,
+      equipSvgaFrame,
+      showToast,
+    ],
+  );
+
+  const upgradeSvipTier = useCallback(
+    async (targetLevel: number): Promise<boolean> => {
+      const targetTier = getSvipTier(targetLevel);
+      if (!targetTier) return false;
+
+      const currentLevel = normalizeSvipLevel(userPrivate.svipLevel ?? myProfile.svipLevel);
+      if (targetTier.level <= currentLevel) {
+        showToast(`আপনি ইতিমধ্যেই SVIP ${currentLevel}-এ আছেন।`, 'info');
+        return false;
+      }
+
+      const cost = getSvipUpgradeCost(currentLevel, targetTier.level);
+      if (cost <= 0) return false;
+
+      if (userPrivate.diamonds < cost) {
+        showToast(
+          `SVIP ${targetTier.level} আপগ্রেড করতে ${cost.toLocaleString()} Diamond প্রয়োজন। Wallet থেকে Recharge করুন।`,
+          'error',
+        );
+        return false;
+      }
+
+      const prevDiamonds = userPrivate.diamonds;
+      const prevSvipLevel = currentLevel;
+      const nextDiamonds = prevDiamonds - cost;
+      const txId = makeSafeId('svip');
+
+      setUserPrivate((prev) => ({
+        ...prev,
+        diamonds: nextDiamonds,
+        svipLevel: targetTier.level,
+      }));
+      setMyProfile((prev) => ({
+        ...prev,
+        svipLevel: targetTier.level,
+      }));
+
+      if (isFirebaseConnected && firebaseUser) {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', firebaseUser.uid), {
+            diamonds: nextDiamonds,
+            svipLevel: targetTier.level,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'publicProfiles', firebaseUser.uid), {
+            svipLevel: targetTier.level,
+            updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'walletTransactions', txId), {
+            uid: firebaseUser.uid,
+            fimoId: userPrivate.fimoId,
+            type: 'svip',
+            amountDiamonds: cost,
+            amountCoins: 0,
+            amountBdt: 0,
+            status: 'completed',
+            note: `Upgraded to ${targetTier.code} (${targetTier.title})`.slice(0, 200),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } catch (err) {
+          setUserPrivate((prev) => ({
+            ...prev,
+            diamonds: prevDiamonds,
+            svipLevel: prevSvipLevel,
+          }));
+          setMyProfile((prev) => ({
+            ...prev,
+            svipLevel: prevSvipLevel,
+          }));
+          handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}`);
+          showToast('SVIP আপগ্রেড সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।', 'error');
+          return false;
+        }
+      } else {
+        setWalletTransactions((prev) => [
+          {
+            id: txId,
+            uid: myProfile.uid,
+            fimoId: myProfile.fimoId,
+            type: 'svip',
+            amountDiamonds: cost,
+            amountCoins: 0,
+            amountBdt: 0,
+            status: 'completed',
+            note: `Upgraded to ${targetTier.code} (${targetTier.title})`,
+            createdAtMs: Date.now(),
+          },
+          ...prev,
+        ]);
+      }
+
+      showToast(
+        `অভিনন্দন! আপনার আইডি এখন ${targetTier.code} · ${targetTier.title}!`,
+        'success',
+      );
+      return true;
+    },
+    [
+      userPrivate.svipLevel,
+      userPrivate.diamonds,
+      userPrivate.fimoId,
+      myProfile.svipLevel,
+      myProfile.uid,
+      myProfile.fimoId,
+      isFirebaseConnected,
+      firebaseUser,
+      showToast,
+    ],
+  );
 
   const resellerSendDiamonds = useCallback(
     async (input: {targetFimoId: string; diamonds: number; note?: string}): Promise<boolean> => {
@@ -3928,6 +4791,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
             assignedCountry: data.assignedCountry || undefined,
             hideTags: Boolean(data.hideTags),
             countryCode: data.countryCode || undefined,
+            svipLevel: normalizeSvipLevel(data.svipLevel),
             createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : undefined,
             updatedAtMs: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : undefined,
           };
@@ -4010,6 +4874,12 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     followingUids,
     followerUids,
     toggleFollow,
+    relationships,
+    incomingRelationshipRequests,
+    outgoingRelationshipRequests,
+    sendRelationshipRequest,
+    acceptRelationshipRequest,
+    removeRelationship,
     partyRooms,
     activeRoom,
     activeRoomSeats,
@@ -4022,6 +4892,7 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     minimizePartyRoom,
     takePartySeat,
     leaveMyPartySeat,
+    vacatePartySeat,
     toggleSeatLock,
     toggleMyMicMute,
     sendPartyMessage,
@@ -4044,6 +4915,9 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
     resellerSendDiamonds,
     dailyCheckInRewardCoins: DAILY_CHECKIN_REWARD_COINS,
     claimDailyCheckIn,
+    buySvgaFrame,
+    equipSvgaFrame,
+    upgradeSvipTier,
     notifications,
     unreadNotifCount,
     markAllNotificationsRead,

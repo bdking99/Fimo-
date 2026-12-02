@@ -14,6 +14,8 @@ import React, {useMemo, useRef, useState} from 'react';
 import {useFimo} from '../contexts/FimoContext';
 import {fimoCountryFlag, matchesExactIdOrText} from '../data/fimoData';
 import {compressImageFile, formatRelativeTime} from '../utils/imageCompress';
+import {FramedAvatar} from './AvatarFrame';
+import {isCeoLocationRole, isGlobalLocationRole, resolveUserRoles} from './RoleBadge';
 
 export function ChatSection() {
   const {
@@ -174,16 +176,35 @@ export function ChatSection() {
                 কোনো চ্যাট পাওয়া যায়নি। নতুন মেসেজ শুরু করতে Search বাটনে চাপ দিন।
               </div>
             ) : (
-              filteredThreads.map((chat) => (
+              filteredThreads.map((chat) => {
+                const partnerUid = !chat.isGroup
+                  ? chat.participantUids.find((x) => x !== myProfile.uid)
+                  : undefined;
+                const partnerProfile = partnerUid
+                  ? publicProfiles.find((p) => p.uid === partnerUid)
+                  : undefined;
+                return (
                 <div
                   key={chat.chatId}
                   onClick={() => openChatThread(chat.chatId)}
                   className="flex items-center gap-3 py-3 cursor-pointer hover:opacity-90"
                 >
-                  <div className="relative w-12 h-12 rounded-full bg-gradient-to-br from-[#1d9bff] to-[#164c9b] text-white font-bold text-lg flex items-center justify-center shrink-0">
-                    {chat.isGroup ? <Users className="w-5 h-5" /> : chat.name.charAt(0).toUpperCase()}
+                  <div className="relative flex items-center justify-center shrink-0">
+                    {chat.isGroup ? (
+                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#1d9bff] to-[#164c9b] text-white font-bold text-lg flex items-center justify-center">
+                        <Users className="w-5 h-5" />
+                      </div>
+                    ) : (
+                      <FramedAvatar
+                        src={partnerProfile?.avatarUrl}
+                        name={chat.name}
+                        frameId={partnerProfile?.avatarFrame}
+                        size="sm"
+                        fallbackClassName="bg-gradient-to-br from-[#1d9bff] to-[#164c9b] text-white"
+                      />
+                    )}
                     {chat.online && (
-                      <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#35dc8b] border-2 border-[#061a40]" />
+                      <span className="absolute bottom-0 right-0 z-20 w-3 h-3 rounded-full bg-[#35dc8b] border-2 border-[#061a40]" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -206,7 +227,8 @@ export function ChatSection() {
                     )}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </>
@@ -235,9 +257,22 @@ export function ChatSection() {
               }}
               className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
             >
-              <div className="w-9 h-9 rounded-full bg-[#1685f8] font-bold flex items-center justify-center shrink-0">
-                {activeThread.name.charAt(0).toUpperCase()}
-              </div>
+              {(() => {
+                const partnerUid = !activeThread.isGroup
+                  ? activeThread.participantUids.find((x) => x !== myProfile.uid)
+                  : undefined;
+                const partnerProfile = partnerUid
+                  ? publicProfiles.find((p) => p.uid === partnerUid)
+                  : undefined;
+                return (
+                  <FramedAvatar
+                    src={partnerProfile?.avatarUrl}
+                    name={activeThread.name}
+                    frameId={partnerProfile?.avatarFrame}
+                    size="xs"
+                  />
+                );
+              })()}
               <div className="flex-1 min-w-0">
                 <b className="block text-sm truncate">{activeThread.name}</b>
                 <small className="text-[10px] text-[#4ce0a0]">
@@ -394,17 +429,29 @@ export function ChatSection() {
                     }}
                     className="flex items-center gap-3 flex-1 min-w-0 text-left"
                   >
-                    <div className="w-9 h-9 rounded-full bg-[#1685f8] flex items-center justify-center font-bold overflow-hidden shrink-0">
-                      {u.avatarUrl ? (
-                        <img src={u.avatarUrl} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        u.displayName.charAt(0).toUpperCase()
-                      )}
-                    </div>
+                    <FramedAvatar
+                      src={u.avatarUrl}
+                      name={u.displayName}
+                      frameId={u.avatarFrame}
+                      size="xs"
+                    />
                     <div className="flex-1 min-w-0">
                       <b className="block text-xs truncate">{u.displayName}</b>
                       <small className="text-[11px] text-[#9bb9dc]">
-                        {fimoCountryFlag(u.countryCode)} ID: {u.fimoId}
+                        {isCeoLocationRole(u.roles, u.fimoId, u.role)
+                          ? '🌎'
+                          : isGlobalLocationRole(
+                                resolveUserRoles({
+                                  role: u.role,
+                                  roles: u.roles,
+                                  isReseller: u.isReseller,
+                                  fimoId: u.fimoId,
+                                }),
+                                u.fimoId,
+                              )
+                            ? '🌐 Global'
+                            : fimoCountryFlag(u.countryCode)}{' '}
+                        ID: {u.fimoId}
                       </small>
                     </div>
                   </button>

@@ -1,9 +1,11 @@
 import {
   BadgeCheck,
+  Check,
   Copy,
-  Heart,
+  HeartHandshake,
   MessageSquare,
   Share2,
+  Trash2,
   UserCheck,
   UserPlus,
   X,
@@ -11,25 +13,38 @@ import {
 import {useMemo, useState} from 'react';
 import {useFimo} from '../contexts/FimoContext';
 import {fimoCountryFlag, fimoCountryName} from '../data/fimoData';
-import {formatRelativeTime} from '../utils/imageCompress';
 import {buildProfileShareUrl, copyToClipboard} from '../utils/shareLink';
-import {isGlobalLocationRole, resolveUserRoles, RoleBadgeList} from './RoleBadge';
+import {FramedAvatar} from './AvatarFrame';
+import {
+  RELATIONSHIP_META,
+  RELATIONSHIP_TYPES,
+  RelationshipBadge,
+  resolveRelationshipPartner,
+  SvgaRelationshipEmblem,
+} from './RelationshipBadge';
+import {isCeoLocationRole, isGlobalLocationRole, resolveUserRoles, RoleBadgeList} from './RoleBadge';
+import {SvipBadge} from './SvipBadge';
 
 export function UserProfileModal() {
   const {
     visitedProfile,
     closeVisitedProfile,
+    visitUserProfile,
     myProfile,
     userPrivate,
     posts,
+    publicProfiles,
     followingUids,
     toggleFollow,
-    toggleLikePost,
+    relationships,
+    sendRelationshipRequest,
+    acceptRelationshipRequest,
+    removeRelationship,
     startDirectChat,
     showToast,
   } = useFimo();
 
-  const [tab, setTab] = useState<'all' | 'photos' | 'reels'>('all');
+  const [relBusy, setRelBusy] = useState(false);
 
   const isLight = userPrivate.theme === 'light';
 
@@ -42,15 +57,23 @@ export function UserProfileModal() {
     );
   }, [posts, visitedProfile]);
 
-  const userPhotos = useMemo(
-    () => userPosts.filter((p) => p.mediaType === 'photo' && p.mediaUrl),
-    [userPosts],
-  );
+  const visitedActiveRelationships = useMemo(() => {
+    if (!visitedProfile) return [];
+    return relationships.filter(
+      (r) => r.status === 'active' && r.participantUids.includes(visitedProfile.uid),
+    );
+  }, [relationships, visitedProfile]);
 
-  const userReels = useMemo(
-    () => userPosts.filter((p) => p.isReel || p.mediaType === 'video'),
-    [userPosts],
-  );
+  const pairRelationship = useMemo(() => {
+    if (!visitedProfile || visitedProfile.uid === myProfile.uid) return null;
+    return (
+      relationships.find(
+        (r) =>
+          r.participantUids.includes(myProfile.uid) &&
+          r.participantUids.includes(visitedProfile.uid),
+      ) || null
+    );
+  }, [relationships, myProfile.uid, visitedProfile]);
 
   if (!visitedProfile) return null;
 
@@ -85,71 +108,79 @@ export function UserProfileModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`${visitedProfile.displayName} Profile`}
-      className="fixed inset-0 z-[10075] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[10075] bg-black/80 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeVisitedProfile();
       }}
     >
       <div
-        className={`w-full sm:max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-3xl border overflow-hidden flex flex-col shadow-2xl ${
+        className={`relative w-full h-[100dvh] sm:h-auto sm:max-w-lg sm:max-h-[92vh] rounded-none sm:rounded-3xl border-0 sm:border overflow-hidden flex flex-col shadow-2xl ${
           isLight
             ? 'bg-white border-slate-200 text-slate-900'
             : 'bg-[#0a234c] border-[#265692] text-white'
         }`}
       >
-        {/* Cover & Header Actions */}
-        <div className="relative h-36 bg-gradient-to-r from-[#123d78] via-[#071a36] to-[#1768b7] shrink-0">
-          {visitedProfile.coverUrl && (
-            <img
-              src={visitedProfile.coverUrl}
-              alt={`${visitedProfile.displayName} cover`}
-              className="w-full h-full object-cover"
-            />
-          )}
-          <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={closeVisitedProfile}
-              aria-label="Close profile"
-              className="w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/75"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void shareUserProfile()}
-              aria-label="Share profile"
-              className="w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/75"
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-          </div>
+        {/* Floating Header Actions */}
+        <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
+          <button
+            type="button"
+            onClick={closeVisitedProfile}
+            aria-label="Close profile"
+            className="pointer-events-auto w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/75"
+          >
+            <X className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void shareUserProfile()}
+            aria-label="Share profile"
+            className="pointer-events-auto w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/75"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-4 pb-6">
-          <div className="text-center">
-            <div
-              className={`relative w-22 h-22 -mt-11 mx-auto rounded-full border-4 overflow-hidden flex items-center justify-center text-2xl font-extrabold text-white bg-gradient-to-br from-[#1685f8] to-[#633eb8] ${
-                isLight ? 'border-white' : 'border-[#0a234c]'
-              }`}
-            >
-              {visitedProfile.avatarUrl ? (
-                <img
-                  src={visitedProfile.avatarUrl}
-                  alt={visitedProfile.displayName}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                visitedProfile.displayName.charAt(0).toUpperCase()
-              )}
-            </div>
+        <div className="flex-1 overflow-y-auto">
+          {/* Cover */}
+          <div className="relative h-44 bg-gradient-to-r from-[#123d78] via-[#071a36] to-[#1768b7]">
+            {visitedProfile.coverUrl && (
+              <img
+                src={visitedProfile.coverUrl}
+                alt={`${visitedProfile.displayName} cover`}
+                className="w-full h-full object-cover object-top"
+              />
+            )}
+          </div>
+
+          <div className="px-4 pb-6">
+            <div className="text-center">
+              <div className="relative z-10 w-24 h-24 -mt-12 mx-auto flex items-center justify-center overflow-visible">
+                <div
+                  className={`rounded-full p-0.5 ${
+                    visitedProfile.avatarFrame
+                      ? 'bg-transparent'
+                      : isLight
+                        ? 'bg-white'
+                        : 'bg-[#0a234c]'
+                  }`}
+                >
+                  <FramedAvatar
+                    src={visitedProfile.avatarUrl}
+                    name={visitedProfile.displayName}
+                    frameId={visitedProfile.avatarFrame}
+                    size="xl"
+                    fallbackClassName="bg-gradient-to-br from-[#1685f8] to-[#633eb8] text-white"
+                  />
+                </div>
+              </div>
 
             <div className="flex items-center justify-center gap-1.5 mt-2.5 flex-wrap">
               <h2 className="text-lg font-extrabold">{visitedProfile.displayName}</h2>
               {visitedProfile.isVerified && (
                 <BadgeCheck className="w-5 h-5 text-[#1685f8] fill-[#1685f8]/20" />
               )}
+              <SvipBadge level={visitedProfile.svipLevel} size="sm" />
             </div>
 
             <div className="flex items-center justify-center gap-1.5 text-xs opacity-80 mt-0.5">
@@ -175,7 +206,9 @@ export function UserProfileModal() {
                 />
                 {visitedProfile.status || 'Online'}
               </span>
-              {isGlobalLocationRole(
+              {isCeoLocationRole(visitedProfile.roles, visitedProfile.fimoId, visitedProfile.role) ? (
+                <span>🌎</span>
+              ) : isGlobalLocationRole(
                 resolveUserRoles({
                   roles: visitedProfile.roles,
                   role: visitedProfile.role,
@@ -296,117 +329,219 @@ export function UserProfileModal() {
                 </button>
               </div>
             )}
-          </div>
 
-          {/* Profile Content Tabs */}
-          <div
-            className={`flex p-1 rounded-xl mb-3 ${
-              isLight ? 'bg-slate-100' : 'bg-[#071a38]'
-            }`}
-          >
-            {(['all', 'photos', 'reels'] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`flex-1 py-2 rounded-lg text-xs font-bold capitalize ${
-                  tab === t
-                    ? 'bg-[#174a83] text-white'
-                    : isLight
-                      ? 'text-slate-600'
-                      : 'text-[#aac6e5]'
+            {/* Relationship Action & Showcase (CP · Brother · Sister) */}
+            {(!isMe || visitedActiveRelationships.length > 0) && (
+              <div
+                className={`rounded-2xl border p-3.5 text-left space-y-3 ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
+                    : 'bg-[#081d41] border-[#1f4d8a] text-white'
                 }`}
               >
-                {t}
-              </button>
-            ))}
-          </div>
-
-          {tab === 'all' && (
-            <div className="space-y-2.5">
-              {userPosts.length === 0 ? (
-                <div className="p-6 text-center text-xs opacity-70 rounded-2xl border border-dashed border-white/20">
-                  এখনো কোনো পোস্ট নেই।
-                </div>
-              ) : (
-                userPosts.map((p) => (
-                  <div
-                    key={p.id}
-                    className={`rounded-2xl border p-3 ${
-                      isLight
-                        ? 'bg-slate-50 border-slate-200'
-                        : 'bg-[#0d2a54] border-[#1c4678]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <b>{p.authorName}</b>
-                      <span className="opacity-65">{formatRelativeTime(p.createdAtMs)}</span>
-                    </div>
-                    {p.text && <p className="text-xs leading-relaxed mb-2">{p.text}</p>}
-                    {p.mediaType === 'photo' && p.mediaUrl && (
-                      <img
-                        src={p.mediaUrl}
-                        alt=""
-                        className="w-full max-h-56 rounded-xl object-cover mb-2"
-                      />
-                    )}
-                    {p.mediaType === 'video' && p.mediaUrl && (
-                      <video
-                        src={p.mediaUrl}
-                        controls
-                        playsInline
-                        className="w-full max-h-56 rounded-xl bg-black mb-2"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void toggleLikePost(p.id)}
-                      className="inline-flex items-center gap-1 text-xs opacity-85"
-                    >
-                      <Heart
-                        className={`w-4 h-4 ${p.likedByMe ? 'fill-[#ff477e] text-[#ff477e]' : ''}`}
-                      />
-                      <span>{p.likesCount}</span>
-                    </button>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <HeartHandshake className="w-4 h-4 text-pink-400" />
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider">
+                      Relationships
+                    </h3>
                   </div>
-                ))
-              )}
-            </div>
-          )}
+                  <span className="text-[11px] opacity-70">CP · Brother · Sister</span>
+                </div>
 
-          {tab === 'photos' && (
-            <div className="grid grid-cols-3 gap-2">
-              {userPhotos.length === 0 ? (
-                <p className="col-span-3 text-center text-xs opacity-70 py-6">কোনো ছবি নেই।</p>
-              ) : (
-                userPhotos.map((p) => (
-                  <img
-                    key={p.id}
-                    src={p.mediaUrl}
-                    alt=""
-                    className="aspect-square w-full rounded-xl object-cover"
-                  />
-                ))
-              )}
-            </div>
-          )}
+                {!isMe && (
+                  <div>
+                    {pairRelationship?.status === 'active' ? (
+                      <div
+                        style={{background: RELATIONSHIP_META[pairRelationship.type].cardBg}}
+                        className={`rounded-xl border ${RELATIONSHIP_META[pairRelationship.type].borderClass} p-2.5 flex items-center justify-between gap-2 text-white`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <RelationshipBadge type={pairRelationship.type} size="sm" />
+                          <span className="text-xs font-bold truncate">Linked with you</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={relBusy}
+                          onClick={async () => {
+                            setRelBusy(true);
+                            try {
+                              await removeRelationship(pairRelationship.relId);
+                            } finally {
+                              setRelBusy(false);
+                            }
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-black/35 hover:bg-black/55 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Unlink</span>
+                        </button>
+                      </div>
+                    ) : pairRelationship?.status === 'pending' &&
+                      pairRelationship.targetUid === myProfile.uid ? (
+                      <div
+                        className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
+                          isLight
+                            ? 'bg-pink-50 border-pink-200'
+                            : 'bg-[#103064] border-pink-400/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <RelationshipBadge type={pairRelationship.type} size="xs" />
+                          <span className="text-xs font-bold truncate">Requested you</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={relBusy}
+                            onClick={async () => {
+                              setRelBusy(true);
+                              try {
+                                await acceptRelationshipRequest(pairRelationship.relId);
+                              } finally {
+                                setRelBusy(false);
+                              }
+                            }}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Accept</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={relBusy}
+                            onClick={async () => {
+                              setRelBusy(true);
+                              try {
+                                await removeRelationship(pairRelationship.relId);
+                              } finally {
+                                setRelBusy(false);
+                              }
+                            }}
+                            className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 ${
+                              isLight
+                                ? 'bg-slate-200 text-slate-700'
+                                : 'bg-[#1a4380] text-white'
+                            }`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : pairRelationship?.status === 'pending' ? (
+                      <div
+                        className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
+                          isLight
+                            ? 'bg-white border-slate-200'
+                            : 'bg-[#0c2652] border-[#255594]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <RelationshipBadge type={pairRelationship.type} size="xs" />
+                          <span className="text-xs opacity-80 truncate">Request pending</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={relBusy}
+                          onClick={async () => {
+                            setRelBusy(true);
+                            try {
+                              await removeRelationship(pairRelationship.relId);
+                            } finally {
+                              setRelBusy(false);
+                            }
+                          }}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 disabled:opacity-50 ${
+                            isLight
+                              ? 'bg-slate-200 text-slate-800'
+                              : 'bg-[#173e78] text-[#d5e7ff]'
+                          }`}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-2">
+                        {RELATIONSHIP_TYPES.map((t) => {
+                          const meta = RELATIONSHIP_META[t];
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              disabled={relBusy}
+                              style={{background: meta.cardBg}}
+                              onClick={async () => {
+                                setRelBusy(true);
+                                try {
+                                  await sendRelationshipRequest({
+                                    targetUid: visitedProfile.uid,
+                                    targetFimoId: visitedProfile.fimoId,
+                                    type: t,
+                                  });
+                                } finally {
+                                  setRelBusy(false);
+                                }
+                              }}
+                              className={`min-h-[44px] rounded-xl border ${meta.borderClass} px-2 py-2 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 hover:brightness-110 transition disabled:opacity-50`}
+                            >
+                              <SvgaRelationshipEmblem type={t} sizePx={16} />
+                              <span>+ {meta.shortLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-          {tab === 'reels' && (
-            <div className="grid grid-cols-2 gap-2">
-              {userReels.length === 0 ? (
-                <p className="col-span-2 text-center text-xs opacity-70 py-6">কোনো রিলস নেই।</p>
-              ) : (
-                userReels.map((p) => (
-                  <video
-                    key={p.id}
-                    src={p.mediaUrl}
-                    controls
-                    className="aspect-[9/16] w-full rounded-xl bg-black object-cover"
-                  />
-                ))
-              )}
-            </div>
-          )}
+                {visitedActiveRelationships.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {visitedActiveRelationships.map((rel) => {
+                      const partner = resolveRelationshipPartner(
+                        rel,
+                        visitedProfile.uid,
+                        publicProfiles,
+                      );
+                      const meta = RELATIONSHIP_META[rel.type];
+                      return (
+                        <button
+                          key={rel.relId}
+                          type="button"
+                          onClick={() =>
+                            void visitUserProfile({
+                              uid: partner.uid,
+                              fimoId: partner.fimoId,
+                              fallbackProfile: partner.profile,
+                            })
+                          }
+                          style={{background: meta.cardBg}}
+                          className={`rounded-xl border ${meta.borderClass} p-2.5 text-white flex items-center gap-2.5 text-left hover:brightness-110 transition`}
+                        >
+                          <FramedAvatar
+                            src={partner.avatarUrl}
+                            name={partner.displayName}
+                            frameId={partner.avatarFrame}
+                            size="sm"
+                            fallbackClassName="bg-[#1685f8] text-white"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <RelationshipBadge type={rel.type} size="xs" />
+                            <b className="text-xs font-extrabold block truncate mt-1">
+                              {partner.displayName}
+                            </b>
+                            <small className="text-[10px] text-white/75 block truncate">
+                              ID: {partner.fimoId || partner.uid}
+                            </small>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          </div>
         </div>
       </div>
     </div>
