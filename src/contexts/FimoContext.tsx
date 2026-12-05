@@ -110,7 +110,7 @@ interface FimoContextValue {
     mediaType: 'none' | 'photo' | 'video' | 'voice';
     mediaUrl?: string;
     isReel?: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   toggleLikePost: (postId: string) => Promise<void>;
   addCommentToPost: (postId: string, text: string) => Promise<void>;
   createStory: (input: {text: string; mediaType: 'none' | 'photo'; mediaUrl?: string}) => Promise<void>;
@@ -1933,9 +1933,9 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
       mediaType: 'none' | 'photo' | 'video' | 'voice';
       mediaUrl?: string;
       isReel?: boolean;
-    }) => {
+    }): Promise<boolean> => {
       const cleanText = input.text.trim().slice(0, 1200);
-      if (!cleanText && !input.mediaUrl) return;
+      if (!cleanText && !input.mediaUrl) return false;
       const postId = makeSafeId('post');
       const isReel = Boolean(input.isReel || input.mediaType === 'video');
 
@@ -1958,16 +1958,26 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
       };
 
       if (isFirebaseConnected && firebaseUser) {
-        // Skip oversized video/audio data URLs > 600KB on Firestore
+        if (input.mediaType !== 'none' && input.mediaUrl && input.mediaUrl.length > 780000) {
+          showToast(
+            'ভিডিও/মিডিয়া ফাইলটি অনেক বড়! অনুগ্রহ করে ১০–১৫ সেকেন্ডের ছোট ভিডিও আপলোড করুন।',
+            'error',
+          );
+          return false;
+        }
         const safeMediaUrl =
-          input.mediaUrl && input.mediaUrl.length <= 640000 ? input.mediaUrl : undefined;
+          input.mediaUrl && input.mediaUrl.length <= 780000 ? input.mediaUrl : undefined;
         const safeType = safeMediaUrl ? input.mediaType : 'none';
+        const maxAvatarLen = safeMediaUrl
+          ? Math.max(0, Math.min(350000, 920000 - safeMediaUrl.length))
+          : 350000;
+        const safeAuthorAvatar = (myProfile.avatarUrl || '').slice(0, maxAvatarLen);
         try {
           await setDoc(doc(db, 'posts', postId), {
             authorUid: firebaseUser.uid,
             authorFimoId: myProfile.fimoId,
             authorName: myProfile.displayName.slice(0, 60),
-            authorAvatar: (myProfile.avatarUrl || '').slice(0, 350000),
+            authorAvatar: safeAuthorAvatar,
             text: cleanText || (safeType === 'none' ? 'Shared a moment on Fimo' : ''),
             mediaType: safeType,
             ...(safeMediaUrl ? {mediaUrl: safeMediaUrl} : {}),
@@ -1981,11 +1991,14 @@ export function FimoProvider({children}: {children: React.ReactNode}) {
           });
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `posts/${postId}`);
+          showToast('পোস্ট আপলোড করা যায়নি। আবার চেষ্টা করুন।', 'error');
+          return false;
         }
       } else {
         setPosts((prev) => [newPost, ...prev]);
       }
       showToast('পোস্ট সফলভাবে প্রকাশিত হয়েছে!', 'success');
+      return true;
     },
     [myProfile, isFirebaseConnected, firebaseUser, showToast],
   );

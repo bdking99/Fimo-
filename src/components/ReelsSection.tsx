@@ -13,7 +13,9 @@ import {
 import React, {useMemo, useState} from 'react';
 import {useFimo} from '../contexts/FimoContext';
 import {compressImageFile, formatRelativeTime} from '../utils/imageCompress';
+import {prepareVideoDataUrl} from '../utils/videoMedia';
 import {FramedAvatar} from './AvatarFrame';
+import {PlayableVideo} from './PlayableVideo';
 
 export function ReelsSection() {
   const {
@@ -35,11 +37,12 @@ export function ReelsSection() {
   const [postMediaUrl, setPostMediaUrl] = useState('');
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [posting, setPosting] = useState(false);
+  const [processingVideo, setProcessingVideo] = useState(false);
 
   const isLight = userPrivate.theme === 'light';
 
   const reelPosts = useMemo(
-    () => posts.filter((p) => p.isReel || p.mediaType === 'video'),
+    () => posts.filter((p) => (p.isReel || p.mediaType === 'video') && Boolean(p.mediaUrl)),
     [posts],
   );
 
@@ -62,43 +65,52 @@ export function ReelsSection() {
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      showToast('অনুগ্রহ করে ৪ MB-এর কম সাইজের শর্ট ভিডিও আপলোড করুন।', 'error');
-      return;
-    }
-    const url = await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.readAsDataURL(file);
-    });
-    if (directPublish) {
-      await createPost({
-        text: 'Shared a new Fimo Moment 🎬',
-        mediaType: 'video',
-        mediaUrl: url,
-        isReel: true,
-      });
-    } else {
-      setPostMediaType('video');
-      setPostMediaUrl(url);
+    if (!file || processingVideo) return;
+
+    setProcessingVideo(true);
+    try {
+      const url = await prepareVideoDataUrl(file, 760_000);
+      if (directPublish) {
+        const ok = await createPost({
+          text: 'Shared a new Fimo Moment 🎬',
+          mediaType: 'video',
+          mediaUrl: url,
+          isReel: true,
+        });
+        if (ok) {
+          setMomentTab('videos');
+        }
+      } else {
+        setPostMediaType('video');
+        setPostMediaUrl(url);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'ভিডিও প্রসেস করা যায়নি। অনুগ্রহ করে ছোট MP4 ভিডিও দিন।';
+      showToast(msg, 'error');
+    } finally {
+      setProcessingVideo(false);
     }
   };
 
   const handlePublishMoment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!postText.trim() && !postMediaUrl) || posting) return;
+    if ((!postText.trim() && !postMediaUrl) || posting || processingVideo) return;
     setPosting(true);
     try {
-      await createPost({
+      const ok = await createPost({
         text: postText,
         mediaType: postMediaType,
         mediaUrl: postMediaUrl || undefined,
         isReel: postMediaType === 'video',
       });
-      setPostText('');
-      setPostMediaType('none');
-      setPostMediaUrl('');
+      if (ok) {
+        setPostText('');
+        setPostMediaType('none');
+        setPostMediaUrl('');
+      }
     } finally {
       setPosting(false);
     }
@@ -157,18 +169,29 @@ export function ReelsSection() {
               Videos
             </button>
           </div>
-          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#1685f8] text-white text-xs font-bold cursor-pointer shadow">
+          <label
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#1685f8] text-white text-xs font-bold shadow ${
+              processingVideo ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+            }`}
+          >
             <Plus className="w-3.5 h-3.5" />
-            <span>Video</span>
+            <span>{processingVideo ? 'Processing...' : 'Video'}</span>
             <input
               type="file"
               accept="video/*"
               hidden
+              disabled={processingVideo}
               onChange={(e) => void handleVideoPick(e, true)}
             />
           </label>
         </div>
       </header>
+
+      {processingVideo && (
+        <div className="bg-[#1685f8]/20 border-b border-[#38a5ff]/35 px-4 py-2 text-center text-xs font-semibold text-[#cde7ff]">
+          ভিডিও প্রস্তুত ও কমপ্রেস করা হচ্ছে, অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন...
+        </div>
+      )}
 
       {momentTab === 'feed' ? (
         <div className="px-4 pt-4 max-w-2xl mx-auto space-y-3">
@@ -206,7 +229,7 @@ export function ReelsSection() {
                   <img src={postMediaUrl} alt="Preview" className="w-full max-h-60 object-cover" />
                 )}
                 {postMediaType === 'video' && (
-                  <video src={postMediaUrl} controls className="w-full max-h-60 bg-black" />
+                  <PlayableVideo src={postMediaUrl} controls className="w-full max-h-60 bg-black" />
                 )}
                 <button
                   type="button"
@@ -239,23 +262,24 @@ export function ReelsSection() {
                   />
                 </label>
                 <label
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                    isLight ? 'bg-slate-100 text-slate-700' : 'bg-[#13386d] text-[#c7dffb]'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                    processingVideo ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                  } ${isLight ? 'bg-slate-100 text-slate-700' : 'bg-[#13386d] text-[#c7dffb]'}`}
                 >
                   <Video className="w-3.5 h-3.5 text-pink-400" />
-                  <span>Video</span>
+                  <span>{processingVideo ? 'Processing...' : 'Video'}</span>
                   <input
                     type="file"
                     accept="video/*"
                     hidden
+                    disabled={processingVideo}
                     onChange={(e) => void handleVideoPick(e, false)}
                   />
                 </label>
               </div>
               <button
                 type="submit"
-                disabled={posting || (!postText.trim() && !postMediaUrl)}
+                disabled={posting || processingVideo || (!postText.trim() && !postMediaUrl)}
                 className="px-4 py-1.5 rounded-xl bg-[#1685f8] text-white text-xs font-bold shrink-0 disabled:opacity-50"
               >
                 {posting ? 'Posting...' : 'Post Moment'}
@@ -330,7 +354,7 @@ export function ReelsSection() {
                 )}
 
                 {post.mediaType === 'video' && post.mediaUrl && (
-                  <video
+                  <PlayableVideo
                     src={post.mediaUrl}
                     controls
                     playsInline
@@ -426,13 +450,15 @@ export function ReelsSection() {
                 key={reel.id}
                 className="h-full min-h-full relative snap-start bg-black flex items-center justify-center overflow-hidden"
               >
-                <video
-                  src={reel.mediaUrl}
-                  controls
-                  playsInline
-                  loop
-                  className="w-full h-full object-contain"
-                />
+                {reel.mediaUrl && (
+                  <PlayableVideo
+                    src={reel.mediaUrl}
+                    controls
+                    playsInline
+                    loop
+                    className="w-full h-full object-contain"
+                  />
+                )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/80 to-transparent" />
                 <div className="absolute left-4 right-16 bottom-6 z-10">
                   <button

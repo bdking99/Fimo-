@@ -231,7 +231,7 @@ service cloud.firestore {
         && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 350000))
         && data.text is string && data.text.size() <= 1200
         && data.mediaType is string && data.mediaType.size() <= 12 && data.mediaType in ['none', 'photo', 'video', 'voice']
-        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 650000))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 780000))
         && data.isReel is bool
         && data.visibility is string && data.visibility.size() <= 12 && data.visibility in ['public', 'friends']
         && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
